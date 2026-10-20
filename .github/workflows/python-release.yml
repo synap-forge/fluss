@@ -173,6 +173,16 @@ jobs:
                 exit 1
               fi
             done
+            for text in "Tokio Contributors" "Carl Lerche" "Meta Platforms" "1991-2018 Unicode"; do
+              if ! unzip -p "$whl" "*.dist-info/licenses/LICENSE-bin" | grep -F "$text" >/dev/null; then
+                echo "Error: $text attribution is missing in $whl"
+                exit 1
+              fi
+            done
+            if ! unzip -p "$whl" "*.dist-info/licenses/NOTICE-bin" | grep -F "Apache Arrow" >/dev/null; then
+              echo "Error: Arrow NOTICE is missing in $whl"
+              exit 1
+            fi
           done
 
   release:
