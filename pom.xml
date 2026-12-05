@@ -150,6 +150,7 @@
                 <surefire.module.config/>
         <extraJavaTestArgs>
             -XX:+IgnoreUnrecognizedVMOptions
+            --sun-misc-unsafe-memory-access=allow
             --add-opens=java.base/java.lang=ALL-UNNAMED
             --add-opens=java.base/java.lang.invoke=ALL-UNNAMED
             --add-opens=java.base/java.lang.reflect=ALL-UNNAMED
@@ -1085,7 +1086,7 @@
                 <plugin>
                     <groupId>org.apache.maven.plugins</groupId>
                     <artifactId>maven-shade-plugin</artifactId>
-                    <version>3.5.0</version>
+                    <version>3.6.2</version>
                 </plugin>
 
                 <plugin>

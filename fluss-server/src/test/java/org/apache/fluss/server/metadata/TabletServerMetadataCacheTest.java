@@ -503,6 +503,25 @@ public class TabletServerMetadataCacheTest {
     }
 
     @Test
+    void testRecreatedTableDoesNotReturnPreviousBucketLayout() {
+        TableInfo recreatedTable =
+                TableInfo.of(
+                        DATA1_TABLE_PATH,
+                        DATA1_TABLE_ID + 1,
+                        0,
+                        DATA1_TABLE_DESCRIPTOR,
+                        DEFAULT_REMOTE_DATA_DIR,
+                        100L,
+                        100L);
+        TabletServerMetadataCache cache =
+                new TabletServerMetadataCache(
+                        new TestingMetadataManager(Collections.singletonList(recreatedTable)));
+        cache.updateTableMetadata(new TableMetadata(DATA1_TABLE_INFO, initialBucketMetadata));
+
+        assertThat(cache.getTableMetadata(DATA1_TABLE_PATH)).isEmpty();
+    }
+
+    @Test
     void testUpdateTableMetadataMergeWithExisting() {
         // Given: existing table metadata in cache
         TableMetadata existingMetadata = new TableMetadata(DATA1_TABLE_INFO, initialBucketMetadata);

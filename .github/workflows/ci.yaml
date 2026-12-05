@@ -17,9 +17,16 @@
 ################################################################################
 name: CI
 on:
+  workflow_dispatch:
+    inputs:
+      flink-release:
+        description: "Optional published Flink fork version for the 2.3 connector (2.3.0-jdk25.N)"
+        type: string
+        required: false
   push:
     branches:
       - main
+      - ppmod/java-upgrade-25
       - release-**
       - ci-**
     paths-ignore:
@@ -36,13 +43,16 @@ on:
       - 'fluss-gateway/**'
       - '**/*.md'
 
+permissions:
+  contents: read
+
 concurrency:
-  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.event.number || github.run_id }}
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.event.number || github.ref }}
   cancel-in-progress: true
 
 jobs:
-  compile-on-jdk25:
-    name: "Compile Java 25"
+  verify-dist:
+    name: "Verify Java 25 distribution"
     runs-on: ubuntu-latest
     steps:
       - name: Checkout code
@@ -52,12 +62,65 @@ jobs:
         with:
           java-version: '25'
           distribution: 'temurin'
-      - name: Build
+      - name: Verify distribution with tests
+        run: ./mvnw -B -ntp clean verify -pl fluss-dist -am
+      - name: Check distribution archive
         run: |
-          mvn -T 1C -B clean install -DskipTests
+          archives=(fluss-dist/target/fluss-*-bin.tgz)
+          if [[ ${#archives[@]} != 1 || ! -f "${archives[0]}" ]]; then
+            echo "::error::Expected exactly one distribution archive"
+            exit 1
+          fi
+          tar -tzf "${archives[0]}" > "$RUNNER_TEMP/fluss-archive.txt"
+          for script in coordinator-server tablet-server; do
+            grep -E "^fluss-[^/]+/bin/${script}\.sh$" "$RUNNER_TEMP/fluss-archive.txt"
+          done
+          (cd fluss-dist/target && sha256sum ./*-bin.tgz > SHA256SUMS)
+      - uses: actions/upload-artifact@v6
+        with:
+          name: fluss-dist-${{ github.sha }}
+          path: |
+            fluss-dist/target/*-bin.tgz
+            fluss-dist/target/SHA256SUMS
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v6
+        if: failure()
+        with:
+          name: dist-test-reports
+          path: |
+            **/target/surefire-reports/
+            **/target/failsafe-reports/
 
   build-on-jdk25:
     name: "Java 25"
     uses: ./.github/workflows/ci-template.yaml
     with:
-        java-version: "25"
+      java-version: "25"
+
+  verify-flink-release:
+    name: "Verify Flink fork connector"
+    if: github.event_name == 'workflow_dispatch' && inputs.flink-release != ''
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: read
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '25'
+      - name: Verify only the 2.3 connectors against the released fork
+        env:
+          FLINK_RELEASE: ${{ inputs.flink-release }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          if [[ ! "$FLINK_RELEASE" =~ ^2\.3\.[0-9]+-jdk25\.[0-9]+$ ]]; then
+            echo "::error::Expected an immutable 2.3.x-jdk25.N Flink version"
+            exit 1
+          fi
+          ./mvnw -B -ntp -s tools/ci/flink-packages-settings.xml \
+            "-Dflink.2.3.version=$FLINK_RELEASE" clean verify \
+            -pl :fluss-flink-2.3,:fluss-flink-tiering-2.3 -am

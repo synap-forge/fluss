@@ -112,12 +112,16 @@ public class RebalanceManagerITCase {
                 new PartitionSpec(Collections.singletonMap("b", partitionName1)),
                 false);
 
-        ClusterModel clusterModel = rebalanceManager.buildClusterModel();
-        assertThat(clusterModel.servers().size()).isEqualTo(6);
-        assertThat(clusterModel.aliveServers().size()).isEqualTo(6);
-        assertThat(clusterModel.offlineServers().size()).isEqualTo(0);
-        assertThat(clusterModel.tables().size()).isEqualTo(2);
-        assertThat(clusterModel.tables()).contains(tableId1, tableId2);
+        // A newly created partition enters the model only after bucket leader election.
+        retry(
+                Duration.ofMinutes(1),
+                () -> {
+                    ClusterModel clusterModel = rebalanceManager.buildClusterModel();
+                    assertThat(clusterModel.servers()).hasSize(6);
+                    assertThat(clusterModel.aliveServers()).hasSize(6);
+                    assertThat(clusterModel.offlineServers()).isEmpty();
+                    assertThat(clusterModel.tables()).containsExactlyInAnyOrder(tableId1, tableId2);
+                });
 
         // offline one table.
         AddServerTagRequest request =
@@ -125,7 +129,7 @@ public class RebalanceManagerITCase {
         request.addServerId(0);
         FLUSS_CLUSTER_EXTENSION.newCoordinatorClient().addServerTag(request).get();
 
-        clusterModel = rebalanceManager.buildClusterModel();
+        ClusterModel clusterModel = rebalanceManager.buildClusterModel();
         assertThat(clusterModel.servers().size()).isEqualTo(6);
         assertThat(clusterModel.aliveServers().size()).isEqualTo(5);
         assertThat(clusterModel.offlineServers().size()).isEqualTo(1);

@@ -131,6 +131,10 @@ public class TabletServerMetadataCache implements ServerMetadataCache {
         // Try to get table info from ZK only if we have the table ID in cache
         try {
             TableInfo tableInfo = metadataManager.getTable(tablePath);
+            // A drop and recreate can reuse the path before the new assignment reaches this server.
+            if (tableInfo.getTableId() != tableId) {
+                return Optional.empty();
+            }
             List<BucketMetadata> bucketMetadataList =
                     new ArrayList<>(snapshot.getBucketMetadataForTable(tableId).values());
             return Optional.of(new TableMetadata(tableInfo, bucketMetadataList));

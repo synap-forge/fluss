@@ -260,7 +260,7 @@ if [ -z "${FLUSS_ENV_JAVA_OPTS}" ]; then
     FLUSS_ENV_JAVA_OPTS="-XX:+IgnoreUnrecognizedVMOptions $( echo "${FLUSS_ENV_JAVA_OPTS}" | sed -e 's/^"//'  -e 's/"$//' )"
 
     JAVA_SPEC_VERSION=`${JAVA_RUN} -XshowSettings:properties 2>&1 | grep "java.specification.version" | cut -d "=" -f 2 | tr -d '[:space:]' | rev | cut -d "." -f 1 | rev`
-    if [[ $(( $JAVA_SPEC_VERSION > 17 )) == 1 ]]; then
+    if (( JAVA_SPEC_VERSION >= 18 && JAVA_SPEC_VERSION < 24 )); then
       # set security manager property to allow calls to System.setSecurityManager() at runtime
       FLUSS_ENV_JAVA_OPTS="$FLUSS_ENV_JAVA_OPTS -Djava.security.manager=allow"
     fi

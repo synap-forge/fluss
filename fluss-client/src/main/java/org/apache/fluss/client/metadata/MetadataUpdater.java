@@ -182,7 +182,10 @@ public class MetadataUpdater {
     public boolean checkAndUpdatePartitionMetadata(PhysicalTablePath physicalTablePath)
             throws PartitionNotExistException {
         if (!cluster.getPartitionId(physicalTablePath).isPresent()) {
-            updateMetadata(null, Collections.singleton(physicalTablePath), null);
+            updateMetadata(
+                    Collections.singleton(physicalTablePath.getTablePath()),
+                    Collections.singleton(physicalTablePath),
+                    null);
         }
         return cluster.getPartitionId(physicalTablePath).isPresent();
     }
@@ -231,9 +234,8 @@ public class MetadataUpdater {
         Set<TablePath> updateTablePaths = new HashSet<>();
         Set<PhysicalTablePath> updatePartitionPath = new HashSet<>();
         for (PhysicalTablePath physicalTablePath : physicalTablePaths) {
-            if (physicalTablePath.getPartitionName() == null) {
-                updateTablePaths.add(physicalTablePath.getTablePath());
-            } else {
+            updateTablePaths.add(physicalTablePath.getTablePath());
+            if (physicalTablePath.getPartitionName() != null) {
                 updatePartitionPath.add(physicalTablePath);
             }
         }
