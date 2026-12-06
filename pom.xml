@@ -100,7 +100,7 @@
 
         <!-- spark & scala -->
         <scala212.version>2.12.18</scala212.version>
-        <scala213.version>2.13.16</scala213.version>
+        <scala213.version>2.13.17</scala213.version>
         <scala.binary.version>2.12</scala.binary.version>
         <scala.version>${scala212.version}</scala.version>
         <spark.version>3.5.7</spark.version>
@@ -1038,7 +1038,7 @@
                 <plugin>
                     <groupId>org.jacoco</groupId>
                     <artifactId>jacoco-maven-plugin</artifactId>
-                    <version>0.8.11</version>
+                    <version>0.8.15</version>
                     <configuration>
                         <skip>${test.skip.coverage}</skip>
                     </configuration>

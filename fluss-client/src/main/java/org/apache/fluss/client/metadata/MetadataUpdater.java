@@ -181,7 +181,10 @@ public class MetadataUpdater {
      */
     public boolean checkAndUpdatePartitionMetadata(PhysicalTablePath physicalTablePath)
             throws PartitionNotExistException {
-        if (!cluster.getPartitionId(physicalTablePath).isPresent()) {
+        // Bucket invalidation retains the partition ID but clears its routing metadata.
+        Cluster snapshot = cluster;
+        if (!snapshot.getPartitionId(physicalTablePath).isPresent()
+                || snapshot.getAvailableBucketsForPhysicalTablePath(physicalTablePath).isEmpty()) {
             updateMetadata(
                     Collections.singleton(physicalTablePath.getTablePath()),
                     Collections.singleton(physicalTablePath),

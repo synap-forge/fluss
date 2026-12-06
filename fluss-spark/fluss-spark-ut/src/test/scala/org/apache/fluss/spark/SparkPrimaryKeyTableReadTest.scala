@@ -28,17 +28,18 @@ import org.apache.spark.sql.execution.adaptive.AdaptiveSparkPlanExec
 import org.apache.spark.sql.execution.datasources.v2.{BatchScanExec, DataSourceV2ScanRelation}
 import org.assertj.core.api.Assertions.assertThat
 
+import java.time.Duration
+
 import scala.collection.JavaConverters._
 
 /** This test case is used to verify the correctness of primary key table read. */
 class SparkPrimaryKeyTableReadTest extends FlussSparkTestBase {
 
-  /**
-   * Do not set [[ConfigOptions.KV_SNAPSHOT_INTERVAL]] here, we want to control the snapshot trigger
-   * by manually.
-   */
   override def flussConf: Configuration = {
-    new Configuration()
+    // Keep scheduled snapshots outside the test window; the read assertions trigger them manually.
+    val conf = new Configuration()
+    conf.set(ConfigOptions.KV_SNAPSHOT_INTERVAL, Duration.ofDays(30))
+    conf
   }
 
   override protected def beforeEach(): Unit = {
@@ -242,6 +243,7 @@ class SparkPrimaryKeyTableReadTest extends FlussSparkTestBase {
     withTable("t") {
       sql(
         "CREATE TABLE t (id int, name string, pk int, pk2 string) TBLPROPERTIES('primary.key'='pk,pk2')")
+      flussServer.waitUntilTableReady(admin.getTableInfo(createTablePath("t")).get().getTableId)
       checkAnswer(sql("SELECT * FROM t"), Nil)
       sql("INSERT INTO t VALUES (1, 'a', 10, 'x'), (2, 'b', 20, 'y')")
       checkAnswer(

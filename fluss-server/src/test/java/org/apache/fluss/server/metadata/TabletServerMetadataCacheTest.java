@@ -522,6 +522,44 @@ public class TabletServerMetadataCacheTest {
     }
 
     @Test
+    void testRecreatedPartitionedTableDoesNotInheritPartitions() {
+        TableMetadata replacement =
+                new TableMetadata(
+                        TableInfo.of(
+                                partitionedTablePath,
+                                partitionTableId + 1,
+                                0,
+                                DATA1_PARTITIONED_TABLE_DESCRIPTOR,
+                                DEFAULT_REMOTE_DATA_DIR,
+                                101L,
+                                101L),
+                        Collections.emptyList());
+        for (boolean fromCoordinator : Arrays.asList(true, false)) {
+            serverMetadataCache.updateClusterMetadata(
+                    new ClusterMetadata(
+                            coordinatorServer,
+                            aliveTableServers,
+                            tableMetadataList,
+                            partitionMetadataList));
+            if (fromCoordinator) {
+                serverMetadataCache.updateClusterMetadata(
+                        new ClusterMetadata(
+                                coordinatorServer,
+                                aliveTableServers,
+                                Collections.singletonList(replacement),
+                                Collections.emptyList()));
+            } else {
+                serverMetadataCache.updateTableMetadata(replacement);
+            }
+            assertThat(
+                            serverMetadataCache.getPartitionMetadata(
+                                    PhysicalTablePath.of(partitionedTablePath, partitionName1)))
+                    .isEmpty();
+            assertThat(serverMetadataCache.getPhysicalTablePath(partitionId1)).isEmpty();
+        }
+    }
+
+    @Test
     void testUpdateTableMetadataMergeWithExisting() {
         // Given: existing table metadata in cache
         TableMetadata existingMetadata = new TableMetadata(DATA1_TABLE_INFO, initialBucketMetadata);

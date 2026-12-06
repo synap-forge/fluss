@@ -680,6 +680,8 @@ abstract class FlinkTableSourceBatchITCase extends FlinkTestBase {
                                         + " 'table.kv.ttl' = '1 h')",
                                 tableName))
                 .await();
+        long tableId = admin.getTableInfo(TablePath.of(databaseName, tableName)).get().getTableId();
+        FLUSS_CLUSTER_EXTENSION.waitUntilTableReady(tableId);
 
         String query = String.format("SELECT COUNT(*) FROM %s", tableName);
         assertThat(tEnv.explainSql(query))

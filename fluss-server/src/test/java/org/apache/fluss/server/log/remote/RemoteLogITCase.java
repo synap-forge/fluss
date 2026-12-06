@@ -110,8 +110,19 @@ public class RemoteLogITCase {
                     0,
                     baseOffset + i * 10L);
         }
-        FLUSS_CLUSTER_EXTENSION.waitUntilSomeLogSegmentsCopyToRemote(
-                new TableBucket(tb.getTableId(), 0));
+        FLUSS_CLUSTER_EXTENSION.waitUntilSomeLogSegmentsCopyToRemote(tb);
+        // The ZooKeeper handle can be visible before the leader installs the new manifest.
+        int leaderId = FLUSS_CLUSTER_EXTENSION.waitAndGetLeader(tb);
+        RemoteLogManager remoteLogManager =
+                FLUSS_CLUSTER_EXTENSION
+                        .getTabletServerById(leaderId)
+                        .getReplicaManager()
+                        .getRemoteLogManager();
+        retry(
+                Duration.ofMinutes(2),
+                () ->
+                        assertThat(remoteLogManager.remoteLogTablet(tb).allRemoteLogSegments())
+                                .anyMatch(segment -> segment.remoteLogEndOffset() > baseOffset));
     }
 
     @Test

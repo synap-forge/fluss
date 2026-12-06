@@ -244,7 +244,7 @@ public class TabletServerMetadataCache implements ServerMetadataCache {
                         } else if (tablePath == DELETED_TABLE_PATH) {
                             serverMetadataSnapshot
                                     .getTablePath(tableId)
-                                    .ifPresent(tableIdByPath::remove);
+                                    .ifPresent(path -> tableIdByPath.remove(path, tableId));
                             bucketMetadataMapForTables.remove(tableId);
                             deletedTableIds.add(tableId);
                             bucketCountEpochByTableId.remove(tableId);
@@ -290,6 +290,12 @@ public class TabletServerMetadataCache implements ServerMetadataCache {
                                     serverMetadataSnapshot.getBucketMetadataMapForPartitions());
                     Map<TablePartition, Integer> partitionBucketCounts =
                             new HashMap<>(serverMetadataSnapshot.getPartitionBucketCounts());
+                    discardPartitionsOfRemovedTables(
+                            serverMetadataSnapshot,
+                            tableIdByPath,
+                            partitionIdByPath,
+                            bucketMetadataMapForPartitions,
+                            partitionBucketCounts);
 
                     for (PartitionMetadata partitionMetadata :
                             clusterMetadata.getPartitionMetadataList()) {
@@ -310,7 +316,7 @@ public class TabletServerMetadataCache implements ServerMetadataCache {
                         } else if (partitionName.equals(DELETED_PARTITION_NAME)) {
                             serverMetadataSnapshot
                                     .getPhysicalTablePath(partitionId)
-                                    .ifPresent(partitionIdByPath::remove);
+                                    .ifPresent(path -> partitionIdByPath.remove(path, partitionId));
                             bucketMetadataMapForPartitions.remove(partitionId);
                             partitionBucketCounts
                                     .keySet()
@@ -425,6 +431,14 @@ public class TabletServerMetadataCache implements ServerMetadataCache {
                     // Build pathByTableId from tableIdByPath
                     tableIdByPath.forEach((path, id) -> pathByTableId.put(id, path));
 
+                    Map<TablePartition, Integer> partitionBucketCounts =
+                            new HashMap<>(currentSnapshot.getPartitionBucketCounts());
+                    discardPartitionsOfRemovedTables(
+                            currentSnapshot,
+                            tableIdByPath,
+                            partitionIdByPath,
+                            bucketMetadataMapForPartitions,
+                            partitionBucketCounts);
                     // Update epoch for this table
                     Map<Long, Long> bucketCountEpochByTableId =
                             new HashMap<>(currentSnapshot.getBucketCountEpochByTableId());
@@ -440,7 +454,7 @@ public class TabletServerMetadataCache implements ServerMetadataCache {
                                     partitionIdByPath,
                                     bucketMetadataMapForTables,
                                     bucketMetadataMapForPartitions,
-                                    currentSnapshot.getPartitionBucketCounts(),
+                                    partitionBucketCounts,
                                     bucketCountEpochByTableId);
                 });
     }
@@ -517,6 +531,36 @@ public class TabletServerMetadataCache implements ServerMetadataCache {
                                     partitionBucketCounts,
                                     currentSnapshot.getBucketCountEpochByTableId());
                 });
+    }
+
+    private static void discardPartitionsOfRemovedTables(
+            ServerMetadataSnapshot previous,
+            Map<TablePath, Long> tableIds,
+            Map<PhysicalTablePath, Long> partitionIds,
+            Map<Long, Map<Integer, BucketMetadata>> buckets,
+            Map<TablePartition, Integer> counts) {
+        Set<Long> removed = new HashSet<>();
+        previous.getTableIdByPath()
+                .forEach(
+                        (path, id) -> {
+                            if (!id.equals(tableIds.get(path))) {
+                                removed.add(id);
+                            }
+                        });
+        if (!removed.isEmpty()) {
+            partitionIds
+                    .entrySet()
+                    .removeIf(
+                            entry -> {
+                                TablePath path = entry.getKey().getTablePath();
+                                if (removed.contains(previous.getTableIdByPath().get(path))) {
+                                    buckets.remove(entry.getValue());
+                                    return true;
+                                }
+                                return false;
+                            });
+            counts.keySet().removeIf(partition -> removed.contains(partition.getTableId()));
+        }
     }
 
     /**

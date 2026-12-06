@@ -107,11 +107,14 @@ class RemoteLogDownloaderTest {
             Path localLogDir = remoteLogDownloader.getLocalLogDir();
             TableBucket tb = new TableBucket(DATA1_TABLE_ID, 0);
             List<RemoteLogSegment> remoteLogSegments =
-                    buildRemoteLogSegmentList(tb, DATA1_PHYSICAL_TABLE_PATH, 5, conf, 10);
+                    buildRemoteLogSegmentList(tb, DATA1_PHYSICAL_TABLE_PATH, 7, conf, 10);
             FsPath remoteLogTabletDir =
                     remoteLogTabletDir(remoteLogDir, DATA1_PHYSICAL_TABLE_PATH, tb);
             List<RemoteLogDownloadFuture> futures =
-                    requestRemoteLogs(remoteLogDownloader, remoteLogTabletDir, remoteLogSegments);
+                    requestRemoteLogs(
+                            remoteLogDownloader,
+                            remoteLogTabletDir,
+                            remoteLogSegments.subList(0, 5));
 
             // the first 4 segments should success.
             retry(
@@ -141,11 +144,21 @@ class RemoteLogDownloaderTest {
 
             futures.get(1).getRecycleCallback().run();
             futures.get(2).getRecycleCallback().run();
-            assertThat(remoteLogDownloader.getPrefetchSemaphore().availablePermits()).isEqualTo(2);
             // the removal of log files are async, so we need to wait for the removal.
             retry(
                     Duration.ofMinutes(1),
                     () -> assertThat(FileUtils.listDirectory(localLogDir).length).isEqualTo(2));
+
+            // An idle worker may already hold a permit while polling for requests.
+            List<RemoteLogDownloadFuture> next =
+                    requestRemoteLogs(
+                            remoteLogDownloader,
+                            remoteLogTabletDir,
+                            remoteLogSegments.subList(5, 7));
+            retry(
+                    Duration.ofMinutes(1),
+                    () -> assertThat(next).allMatch(RemoteLogDownloadFuture::isDone));
+            assertThat(FileUtils.listDirectory(localLogDir)).hasSize(4);
 
             // test cleanup
             remoteLogDownloader.close();
