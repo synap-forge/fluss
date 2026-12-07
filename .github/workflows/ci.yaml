@@ -63,7 +63,10 @@ jobs:
           java-version: '25'
           distribution: 'temurin'
       - name: Verify distribution with tests
-        run: ./mvnw -B -ntp clean verify -pl fluss-dist -am
+        run: >-
+          ./mvnw -B -ntp clean verify -pl fluss-dist -am
+          -Dlog.dir="$RUNNER_TEMP/fluss-logs"
+          -Dlog4j.configurationFile="$GITHUB_WORKSPACE/tools/ci/log4j.properties"
       - name: Check distribution archive
         run: |
           archives=(fluss-dist/target/fluss-*-bin.tgz)
@@ -86,8 +89,9 @@ jobs:
       - uses: actions/upload-artifact@v6
         if: failure()
         with:
-          name: dist-test-reports
+          name: dist-test-reports-${{ github.run_attempt }}
           path: |
+            ${{ runner.temp }}/fluss-logs/
             **/target/surefire-reports/
             **/target/failsafe-reports/
 
