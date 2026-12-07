@@ -178,7 +178,7 @@ public final class LogTablet {
         writerExpireCheck =
                 scheduler.schedule(
                         "PeriodicWriterIdExpirationCheck",
-                        () -> removeExpiredWriter(System.currentTimeMillis()),
+                        () -> removeExpiredWriter(clock.milliseconds()),
                         writerExpirationCheckIntervalMs,
                         writerExpirationCheckIntervalMs);
         this.clock = clock;
@@ -397,7 +397,8 @@ public final class LogTablet {
                                 recoveryPoint,
                                 logFormat,
                                 writerStateManager,
-                                isCleanShutdown)
+                                isCleanShutdown,
+                                clock)
                         .load();
 
         LocalLog log =
@@ -1350,6 +1351,7 @@ public final class LogTablet {
                         batch,
                         updatedWriters,
                         isAppendAsLeader,
+                        clock.milliseconds(),
                         WriterAppendInfo.SequenceValidation.ENFORCE);
             }
         }
@@ -1381,7 +1383,13 @@ public final class LogTablet {
             // Additionally, using 0 versus using logStartOffset does not affect correctness—they
             // both can restore the complete WriterState. The only difference is that using
             // logStartOffset can potentially skip over more segments.
-            rebuildWriterState(writerStateManager, localLog.getSegments(), 0, lastOffset, false);
+            rebuildWriterState(
+                    writerStateManager,
+                    localLog.getSegments(),
+                    0,
+                    lastOffset,
+                    false,
+                    clock.milliseconds());
         }
     }
 
@@ -1489,6 +1497,7 @@ public final class LogTablet {
             LogRecordBatch batch,
             Map<Long, WriterAppendInfo> writers,
             boolean isAppendAsLeader,
+            long nowMs,
             WriterAppendInfo.SequenceValidation sequenceValidation) {
         long writerId = batch.writerId();
         // update writers.
@@ -1496,7 +1505,7 @@ public final class LogTablet {
                 writers.computeIfAbsent(writerId, id -> writerStateManager.prepareUpdate(writerId));
         appendInfo.append(
                 batch,
-                writerStateManager.isWriterInBatchExpired(System.currentTimeMillis(), batch),
+                writerStateManager.isWriterInBatchExpired(nowMs, batch),
                 isAppendAsLeader,
                 sequenceValidation);
     }
@@ -1506,7 +1515,8 @@ public final class LogTablet {
             LogSegments segments,
             long logStartOffset,
             long lastOffset,
-            boolean reloadFromCleanShutdown)
+            boolean reloadFromCleanShutdown,
+            long nowMs)
             throws IOException {
         List<Optional<Long>> offsetsToSnapshot = new ArrayList<>();
         if (!segments.isEmpty()) {
@@ -1554,8 +1564,7 @@ public final class LogTablet {
             boolean isEmptyBeforeTruncation =
                     writerStateManager.isEmpty() && writerStateManager.mapEndOffset() >= lastOffset;
             long writerStateLoadStart = System.currentTimeMillis();
-            writerStateManager.truncateAndReload(
-                    logStartOffset, lastOffset, System.currentTimeMillis());
+            writerStateManager.truncateAndReload(logStartOffset, lastOffset, nowMs);
             long segmentRecoveryStart = System.currentTimeMillis();
 
             // Only do the potentially expensive reloading if the last snapshot offset is lower than
@@ -1595,7 +1604,8 @@ public final class LogTablet {
                     FetchDataInfo fetchDataInfo =
                             segment.read(startOffset, Integer.MAX_VALUE, maxPosition, false);
                     if (fetchDataInfo != null) {
-                        loadWritersFromRecords(writerStateManager, fetchDataInfo.getRecords());
+                        loadWritersFromRecords(
+                                writerStateManager, fetchDataInfo.getRecords(), nowMs);
                     }
                 }
             }
@@ -1612,7 +1622,7 @@ public final class LogTablet {
     }
 
     private static void loadWritersFromRecords(
-            WriterStateManager writerStateManager, LogRecords records) {
+            WriterStateManager writerStateManager, LogRecords records, long nowMs) {
         Map<Long, WriterAppendInfo> loadedWriters = new HashMap<>();
         for (LogRecordBatch batch : records.batches()) {
             if (batch.hasWriterId()) {
@@ -1623,6 +1633,7 @@ public final class LogTablet {
                         batch,
                         loadedWriters,
                         false,
+                        nowMs,
                         WriterAppendInfo.SequenceValidation.WARN_AND_ACCEPT);
             }
         }
