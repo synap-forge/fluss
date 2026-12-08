@@ -45,7 +45,9 @@ import static org.apache.fluss.record.TestData.DATA1_TABLE_PATH;
 import static org.apache.fluss.record.TestData.DEFAULT_SCHEMA_ID;
 import static org.apache.fluss.record.TestData.TEST_SCHEMA_GETTER;
 import static org.apache.fluss.testutils.DataTestUtils.genMemoryLogRecordsByObject;
+import static org.apache.fluss.testutils.common.CommonTestUtils.waitUntil;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 /** Test for {@link LogFetchBuffer}. */
 public class LogFetchBufferTest {
@@ -203,6 +205,16 @@ public class LogFetchBufferTest {
     }
 
     @Test
+    void testWakeupBeforeWait() throws Exception {
+        try (LogFetchBuffer logFetchBuffer = new LogFetchBuffer()) {
+            logFetchBuffer.wakeup();
+            assertThatThrownBy(() -> await(logFetchBuffer, Duration.ZERO))
+                    .isInstanceOf(WakeupException.class);
+            assertThat(await(logFetchBuffer, Duration.ZERO)).isFalse();
+        }
+    }
+
+    @Test
     void testWakeup() throws Exception {
         try (LogFetchBuffer logFetchBuffer = new LogFetchBuffer()) {
             AtomicReference<Exception> exception = new AtomicReference<>();
@@ -217,6 +229,10 @@ public class LogFetchBufferTest {
                                 }
                             });
             waitingThread.start();
+            waitUntil(
+                    () -> waitingThread.getState() == Thread.State.TIMED_WAITING,
+                    Duration.ofSeconds(30),
+                    "fetch thread to wait for data");
             logFetchBuffer.wakeup();
             waitingThread.join(Duration.ofSeconds(30).toMillis());
             assertThat(waitingThread.isAlive()).isFalse();
