@@ -56,6 +56,7 @@ import org.apache.fluss.rpc.messages.PbPrefixLookupRespForBucket;
 import org.apache.fluss.rpc.messages.PbPutKvRespForBucket;
 import org.apache.fluss.rpc.messages.PbTableStatsRespForBucket;
 import org.apache.fluss.rpc.messages.ProduceLogResponse;
+import org.apache.fluss.rpc.messages.PutKvRequest;
 import org.apache.fluss.rpc.messages.PutKvResponse;
 import org.apache.fluss.rpc.messages.ScanKvRequest;
 import org.apache.fluss.rpc.messages.ScanKvResponse;
@@ -1246,13 +1247,7 @@ public class TabletServiceITCase {
         TabletServerGateway leaderGateWay =
                 FLUSS_CLUSTER_EXTENSION.newTabletServerClientForNode(leader);
 
-        assertPutKvResponse(
-                leaderGateWay
-                        .putKv(
-                                newPutKvRequest(
-                                        tableId, 0, 1, genKvRecordBatch(DATA_1_WITH_KEY_AND_VALUE)))
-                        .get());
-        FLUSS_CLUSTER_EXTENSION.triggerAndWaitSnapshot(tb);
+        writeCommittedScanRows(leaderGateWay, tableId);
 
         ScanKvResponse response =
                 leaderGateWay.scanKv(newScanKvOpenRequest(tableId, 0, 1024 * 1024)).get();
@@ -1281,13 +1276,7 @@ public class TabletServiceITCase {
         TabletServerGateway leaderGateWay =
                 FLUSS_CLUSTER_EXTENSION.newTabletServerClientForNode(leader);
 
-        assertPutKvResponse(
-                leaderGateWay
-                        .putKv(
-                                newPutKvRequest(
-                                        tableId, 0, 1, genKvRecordBatch(DATA_1_WITH_KEY_AND_VALUE)))
-                        .get());
-        FLUSS_CLUSTER_EXTENSION.triggerAndWaitSnapshot(tb);
+        writeCommittedScanRows(leaderGateWay, tableId);
 
         // batch_size_bytes=1 forces one record per batch via the appendedAny progress guard.
         ScanKvResponse first = leaderGateWay.scanKv(newScanKvOpenRequest(tableId, 0, 1)).get();
@@ -1332,13 +1321,7 @@ public class TabletServiceITCase {
         TabletServerGateway leaderGateWay =
                 FLUSS_CLUSTER_EXTENSION.newTabletServerClientForNode(leader);
 
-        assertPutKvResponse(
-                leaderGateWay
-                        .putKv(
-                                newPutKvRequest(
-                                        tableId, 0, 1, genKvRecordBatch(DATA_1_WITH_KEY_AND_VALUE)))
-                        .get());
-        FLUSS_CLUSTER_EXTENSION.triggerAndWaitSnapshot(tb);
+        writeCommittedScanRows(leaderGateWay, tableId);
 
         // Tiny batch keeps the session open after the first response.
         ScanKvResponse open = leaderGateWay.scanKv(newScanKvOpenRequest(tableId, 0, 1)).get();
@@ -1364,13 +1347,7 @@ public class TabletServiceITCase {
         TabletServerGateway leaderGateWay =
                 FLUSS_CLUSTER_EXTENSION.newTabletServerClientForNode(leader);
 
-        assertPutKvResponse(
-                leaderGateWay
-                        .putKv(
-                                newPutKvRequest(
-                                        tableId, 0, 1, genKvRecordBatch(DATA_1_WITH_KEY_AND_VALUE)))
-                        .get());
-        FLUSS_CLUSTER_EXTENSION.triggerAndWaitSnapshot(tb);
+        writeCommittedScanRows(leaderGateWay, tableId);
 
         ScanKvResponse open = leaderGateWay.scanKv(newScanKvOpenRequest(tableId, 0, 1)).get();
         byte[] scannerId = open.getScannerId();
@@ -1413,13 +1390,7 @@ public class TabletServiceITCase {
         TabletServerGateway leaderGateWay =
                 FLUSS_CLUSTER_EXTENSION.newTabletServerClientForNode(leader);
 
-        assertPutKvResponse(
-                leaderGateWay
-                        .putKv(
-                                newPutKvRequest(
-                                        tableId, 0, 1, genKvRecordBatch(DATA_1_WITH_KEY_AND_VALUE)))
-                        .get());
-        FLUSS_CLUSTER_EXTENSION.triggerAndWaitSnapshot(tb);
+        writeCommittedScanRows(leaderGateWay, tableId);
 
         ScanKvResponse open = leaderGateWay.scanKv(newScanKvOpenRequest(tableId, 0, 1)).get();
         assertThat(open.hasErrorCode()).isFalse();
@@ -1448,13 +1419,7 @@ public class TabletServiceITCase {
         TabletServerGateway leaderGateWay =
                 FLUSS_CLUSTER_EXTENSION.newTabletServerClientForNode(leader);
 
-        assertPutKvResponse(
-                leaderGateWay
-                        .putKv(
-                                newPutKvRequest(
-                                        tableId, 0, 1, genKvRecordBatch(DATA_1_WITH_KEY_AND_VALUE)))
-                        .get());
-        FLUSS_CLUSTER_EXTENSION.triggerAndWaitSnapshot(tb);
+        writeCommittedScanRows(leaderGateWay, tableId);
 
         ScanKvResponse open = leaderGateWay.scanKv(newScanKvOpenRequest(tableId, 0, 1)).get();
         assertThat(open.hasErrorCode()).isFalse();
@@ -1481,13 +1446,7 @@ public class TabletServiceITCase {
         TabletServerGateway leaderGateWay =
                 FLUSS_CLUSTER_EXTENSION.newTabletServerClientForNode(leader);
 
-        assertPutKvResponse(
-                leaderGateWay
-                        .putKv(
-                                newPutKvRequest(
-                                        tableId, 0, 1, genKvRecordBatch(DATA_1_WITH_KEY_AND_VALUE)))
-                        .get());
-        FLUSS_CLUSTER_EXTENSION.triggerAndWaitSnapshot(tb);
+        writeCommittedScanRows(leaderGateWay, tableId);
 
         ScanKvResponse open = leaderGateWay.scanKv(newScanKvOpenRequest(tableId, 0, 1)).get();
         byte[] scannerId = open.getScannerId();
@@ -1509,13 +1468,7 @@ public class TabletServiceITCase {
         TabletServerGateway leaderGateWay =
                 FLUSS_CLUSTER_EXTENSION.newTabletServerClientForNode(leader);
 
-        assertPutKvResponse(
-                leaderGateWay
-                        .putKv(
-                                newPutKvRequest(
-                                        tableId, 0, 1, genKvRecordBatch(DATA_1_WITH_KEY_AND_VALUE)))
-                        .get());
-        FLUSS_CLUSTER_EXTENSION.triggerAndWaitSnapshot(tb);
+        writeCommittedScanRows(leaderGateWay, tableId);
 
         // Open request without call_seq_id should be rejected.
         ScanKvRequest openWithoutSeqId = new ScanKvRequest();
@@ -1549,13 +1502,7 @@ public class TabletServiceITCase {
         TabletServerGateway leaderGateWay =
                 FLUSS_CLUSTER_EXTENSION.newTabletServerClientForNode(leader);
 
-        assertPutKvResponse(
-                leaderGateWay
-                        .putKv(
-                                newPutKvRequest(
-                                        tableId, 0, 1, genKvRecordBatch(DATA_1_WITH_KEY_AND_VALUE)))
-                        .get());
-        FLUSS_CLUSTER_EXTENSION.triggerAndWaitSnapshot(tb);
+        writeCommittedScanRows(leaderGateWay, tableId);
 
         ScanKvResponse response =
                 leaderGateWay.scanKv(newScanKvOpenRequest(tableId, 0, Integer.MAX_VALUE)).get();
@@ -1584,6 +1531,14 @@ public class TabletServiceITCase {
         assertThat(response.getErrorCode()).isEqualTo(Errors.INVALID_SCAN_REQUEST.code());
         assertThat(response.getErrorMessage())
                 .contains("must not set both bucket_scan_req and scanner_id");
+    }
+
+    private static void writeCommittedScanRows(TabletServerGateway leader, long tableId)
+            throws Exception {
+        // The live KV scan needs the write to reach the high watermark, not a periodic snapshot.
+        PutKvRequest request =
+                newPutKvRequest(tableId, 0, -1, genKvRecordBatch(DATA_1_WITH_KEY_AND_VALUE));
+        assertPutKvResponse(leader.putKv(request).get());
     }
 
     private static ScanKvRequest newScanKvOpenRequest(long tableId, int bucketId, int batchSize) {
