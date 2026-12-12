@@ -716,11 +716,11 @@ public class TabletServiceITCase {
         assertLimitScanResponse(
                 leaderGateWay.limitScan(newLimitScanRequest(tableId, 0, 1)).get(), builder.build());
 
-        // send one batch kv.
+        // Wait for committed KV writes before scanning RocksDB.
         DefaultKvRecordBatch kvRecordBatch =
                 (DefaultKvRecordBatch) genKvRecordBatch(DATA_1_WITH_KEY_AND_VALUE);
         assertPutKvResponse(
-                leaderGateWay.putKv(newPutKvRequest(tableId, 0, 1, kvRecordBatch)).get());
+                leaderGateWay.putKv(newPutKvRequest(tableId, 0, -1, kvRecordBatch)).get());
         builder.append(DEFAULT_SCHEMA_ID, compactedRow(DATA1_ROW_TYPE, new Object[] {1, "a1"}));
         // second limit scan from table
         assertLimitScanResponse(
