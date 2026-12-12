@@ -56,6 +56,22 @@ jobs:
         with:
           java-version: ${{ inputs.java-version }}
           distribution: 'temurin'
+      - name: Bootstrap Maven wrapper
+        shell: bash
+        env:
+          MVNW_VERBOSE: 'true'
+        run: |
+          mkdir -p "$RUNNER_TEMP/fluss-logs"
+          for attempt in 1 2 3; do
+            if ./mvnw --version 2>&1 | tee -a "$RUNNER_TEMP/fluss-logs/maven-bootstrap.log"; then
+              exit 0
+            fi
+            if (( attempt < 3 )); then
+              echo "::warning::Maven wrapper startup failed (attempt $attempt/3); retrying"
+              sleep "$((attempt * 5))"
+            fi
+          done
+          exit 1
       - name: Build
         run: |
           ./mvnw -B -ntp clean install -DskipTests ${{ matrix.scala-profile }} ${{ inputs.maven-parameters }}
