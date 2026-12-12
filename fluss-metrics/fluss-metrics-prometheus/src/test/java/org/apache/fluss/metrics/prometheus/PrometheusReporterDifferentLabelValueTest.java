@@ -24,16 +24,16 @@ import org.apache.fluss.metrics.SimpleCounter;
 import org.apache.fluss.metrics.groups.MetricGroup;
 import org.apache.fluss.metrics.util.TestHistogram;
 import org.apache.fluss.metrics.util.TestMeter;
-import org.apache.fluss.utils.NetUtils;
 
-import com.mashape.unirest.http.exceptions.UnirestException;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
 
+import java.io.IOException;
 import java.util.Arrays;
+import java.util.Collections;
 import java.util.stream.Stream;
 
 import static org.apache.fluss.metrics.prometheus.PrometheusReporterTest.pollMetrics;
@@ -53,7 +53,7 @@ class PrometheusReporterDifferentLabelValueTest {
 
     @BeforeEach
     void setupReporter() {
-        reporter = new PrometheusReporter(NetUtils.getPortRangeFromString("9400-9500"));
+        reporter = new PrometheusReporter(Collections.singleton(0).iterator());
     }
 
     @AfterEach
@@ -167,7 +167,7 @@ class PrometheusReporterDifferentLabelValueTest {
             String[] expectedLabelValues1,
             MetricGroup metricGroup2,
             String[] expectedLabelValues2)
-            throws UnirestException {
+            throws IOException {
         TestHistogram histogram1 = new TestHistogram();
         histogram1.setCount(1);
         TestHistogram histogram2 = new TestHistogram();
@@ -176,7 +176,7 @@ class PrometheusReporterDifferentLabelValueTest {
         reporter.notifyOfAddedMetric(histogram1, METRIC_NAME, metricGroup1);
         reporter.notifyOfAddedMetric(histogram2, METRIC_NAME, metricGroup2);
 
-        final String exportedMetrics = pollMetrics(reporter.getPort()).getBody();
+        final String exportedMetrics = pollMetrics(reporter.getPort());
         assertThat(exportedMetrics)
                 .contains(formatAsPrometheusLabels(LABEL_NAMES, expectedLabelValues1) + " 1.0");
         assertThat(exportedMetrics)

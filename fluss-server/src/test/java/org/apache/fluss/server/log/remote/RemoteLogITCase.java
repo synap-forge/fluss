@@ -49,9 +49,9 @@ import org.junit.jupiter.params.provider.ValueSource;
 
 import java.time.Duration;
 import java.util.Collections;
-import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.concurrent.CompletableFuture;
 import java.util.stream.Collectors;
 
@@ -269,6 +269,7 @@ public class RemoteLogITCase {
         Replica leaderReplica = FLUSS_CLUSTER_EXTENSION.waitAndGetLeaderReplica(tb);
         LogTablet logTablet = leaderReplica.getLogTablet();
         assertThat(logTablet.isDataLakeEnabled()).isFalse();
+        rollAndWaitForRemoteCopy(logTablet, remoteLogTablet);
 
         // Advance time past TTL (1 hour + buffer)
         MANUAL_CLOCK.advanceTime(Duration.ofHours(1).plusMinutes(30));
@@ -296,57 +297,43 @@ public class RemoteLogITCase {
                 .get();
         retry(Duration.ofMinutes(1), () -> assertThat(logTablet.isDataLakeEnabled()).isTrue());
 
-        // Produce new data after enabling lake (baseOffset = 100 from Stage A)
-        produceRecordsAndWaitRemoteLogCopy(leaderGateway, tb, 100L);
-        retry(
-                Duration.ofMinutes(2),
-                () -> assertThat(remoteLogTablet.allRemoteLogSegments().size()).isGreaterThan(0));
-        int stageBSegmentCount = remoteLogTablet.allRemoteLogSegments().size();
-        long stageBRemoteLogEndOffset = remoteLogTablet.getRemoteLogEndOffset().orElse(-1L);
-        assertThat(stageBRemoteLogEndOffset).isGreaterThan(0L);
+        // Seal two segments explicitly so partial cleanup must delete one and retain the other.
+        long startOffset = logTablet.localLogEndOffset();
+        for (int i = 0; i < 2; i++) {
+            assertProduceLogResponse(
+                    leaderGateway
+                            .produceLog(
+                                    newProduceLogRequest(
+                                            tableId, 0, 1, genMemoryLogRecordsByObject(DATA1)))
+                            .get(),
+                    0,
+                    startOffset + (long) i * DATA1.size());
+            rollAndWaitForRemoteCopy(logTablet, remoteLogTablet);
+        }
+        long partialLakeOffset = startOffset + DATA1.size();
+        long stageBRemoteLogEndOffset = logTablet.localLogEndOffset();
 
         // Advance time past TTL (1 hour + buffer)
         MANUAL_CLOCK.advanceTime(Duration.ofHours(1).plusMinutes(30));
 
         // Since lake is enabled but no data has been tiered (lakeLogEndOffset = -1),
         // the expired segments should NOT be deleted
-        assertThat(remoteLogTablet.allRemoteLogSegments()).hasSize(stageBSegmentCount);
+        assertThat(remoteLogTablet.allRemoteLogSegments())
+                .extracting(RemoteLogSegment::remoteLogEndOffset)
+                .containsExactlyInAnyOrder(partialLakeOffset, stageBRemoteLogEndOffset);
 
         // ==================== Stage C: Lake Progress Update (Cleanup) ====================
         // Step 1: Partially update lake log end offset to trigger partial cleanup
-        // Get segments sorted by remoteLogEndOffset and use middle segment's end offset
-        List<RemoteLogSegment> sortedSegments =
-                remoteLogTablet.allRemoteLogSegments().stream()
-                        .sorted(Comparator.comparingLong(RemoteLogSegment::remoteLogEndOffset))
-                        .collect(Collectors.toList());
-        assertThat(sortedSegments.size()).isGreaterThanOrEqualTo(2);
-
-        // Use the end offset of a middle segment to ensure partial deletion
-        int midIndex = sortedSegments.size() / 2;
-        long partialLakeOffset = sortedSegments.get(midIndex).remoteLogEndOffset();
         logTablet.updateLakeLogEndOffset(partialLakeOffset);
 
-        final int expectedRemainingSegments = sortedSegments.size() - midIndex - 1;
-        // The new remoteLogStartOffset should be the start offset of the first remaining segment
-        final long expectedNewStartOffset = sortedSegments.get(midIndex + 1).remoteLogStartOffset();
-
-        // Wait for partial cleanup - only segments that have been tiered should be deleted
         retry(
                 Duration.ofMinutes(2),
                 () -> {
-                    // Some segments should be deleted (those with endOffset <= partialLakeOffset)
-                    int currentSegmentCount = remoteLogTablet.allRemoteLogSegments().size();
-                    assertThat(currentSegmentCount).isEqualTo(expectedRemainingSegments);
-                    // Remote log start offset should be updated to the first remaining segment's
-                    // start
                     assertThat(remoteLogTablet.getRemoteLogStartOffset())
-                            .isEqualTo(expectedNewStartOffset);
-                    // Remaining segments should have remoteLogEndOffset > partialLakeOffset
+                            .isEqualTo(partialLakeOffset);
                     assertThat(remoteLogTablet.allRemoteLogSegments())
-                            .allSatisfy(
-                                    segment ->
-                                            assertThat(segment.remoteLogEndOffset())
-                                                    .isGreaterThan(partialLakeOffset));
+                            .extracting(RemoteLogSegment::remoteLogEndOffset)
+                            .containsExactly(stageBRemoteLogEndOffset);
                 });
 
         // Step 2: Fully update lake log end offset to trigger complete cleanup
@@ -374,11 +361,9 @@ public class RemoteLogITCase {
                 .get();
         retry(Duration.ofMinutes(1), () -> assertThat(logTablet.isDataLakeEnabled()).isFalse());
 
-        // Produce new data after disabling lake (baseOffset = 200 from Stage A + B)
-        produceRecordsAndWaitRemoteLogCopy(leaderGateway, tb, 200L);
-        retry(
-                Duration.ofMinutes(2),
-                () -> assertThat(remoteLogTablet.allRemoteLogSegments().size()).isGreaterThan(0));
+        // Produce new data after disabling lake.
+        produceRecordsAndWaitRemoteLogCopy(leaderGateway, tb, stageBRemoteLogEndOffset);
+        rollAndWaitForRemoteCopy(logTablet, remoteLogTablet);
 
         // Advance time past TTL (1 hour + buffer)
         MANUAL_CLOCK.advanceTime(Duration.ofHours(1).plusMinutes(30));
@@ -391,6 +376,15 @@ public class RemoteLogITCase {
                     assertThat(remoteLogTablet.allRemoteLogSegments()).isEmpty();
                     assertThat(remoteLogTablet.getRemoteLogStartOffset()).isEqualTo(Long.MAX_VALUE);
                 });
+    }
+
+    private static void rollAndWaitForRemoteCopy(
+            LogTablet logTablet, RemoteLogTablet remoteLogTablet) throws Exception {
+        long endOffset = logTablet.localLogEndOffset();
+        logTablet.roll(Optional.empty());
+        retry(
+                Duration.ofMinutes(2),
+                () -> assertThat(remoteLogTablet.getRemoteLogEndOffset()).hasValue(endOffset));
     }
 
     @Test

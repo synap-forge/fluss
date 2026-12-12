@@ -26,22 +26,21 @@ import org.apache.fluss.metrics.SimpleCounter;
 import org.apache.fluss.metrics.groups.MetricGroup;
 import org.apache.fluss.metrics.util.TestHistogram;
 import org.apache.fluss.metrics.util.TestMeter;
-import org.apache.fluss.shaded.guava32.com.google.common.collect.Iterators;
-import org.apache.fluss.utils.NetUtils;
 
-import com.mashape.unirest.http.HttpResponse;
-import com.mashape.unirest.http.Unirest;
-import com.mashape.unirest.http.exceptions.UnirestException;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
+import java.io.IOException;
+import java.io.InputStream;
+import java.net.HttpURLConnection;
+import java.net.Proxy;
+import java.net.URI;
+import java.nio.charset.StandardCharsets;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.HashMap;
-import java.util.Iterator;
 import java.util.Map;
-import java.util.NoSuchElementException;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -61,14 +60,12 @@ class PrometheusReporterTest {
     private static final String SCOPE_PREFIX =
             PrometheusReporter.SCOPE_PREFIX + LOGICAL_SCOPE + PrometheusReporter.SCOPE_SEPARATOR;
 
-    private static final PortRangeProvider portRangeProvider = new PortRangeProvider();
-
     private MetricGroup metricGroup;
     private PrometheusReporter reporter;
 
     @BeforeEach
     void setupReporter() {
-        reporter = new PrometheusReporter(portRangeProvider.next());
+        reporter = new PrometheusReporter(Collections.singleton(0).iterator());
 
         metricGroup =
                 TestUtils.createTestMetricGroup(
@@ -87,7 +84,7 @@ class PrometheusReporterTest {
      * io.prometheus.client.Gauge}.
      */
     @Test
-    void counterIsReportedAsPrometheusGauge() throws UnirestException {
+    void counterIsReportedAsPrometheusGauge() throws IOException {
         Counter testCounter = new SimpleCounter();
         testCounter.inc(7);
 
@@ -95,34 +92,34 @@ class PrometheusReporterTest {
     }
 
     @Test
-    void gaugeIsReportedAsPrometheusGauge() throws UnirestException {
+    void gaugeIsReportedAsPrometheusGauge() throws IOException {
         Gauge<Integer> testGauge = () -> 1;
 
         assertThatGaugeIsExported(testGauge, "testGauge", "1.0");
     }
 
     @Test
-    void nullGaugeDoesNotBreakReporter() throws UnirestException {
+    void nullGaugeDoesNotBreakReporter() throws IOException {
         Gauge<Integer> testGauge = () -> null;
 
         assertThatGaugeIsExported(testGauge, "testGauge", "0.0");
     }
 
     @Test
-    void meterRateIsReportedAsPrometheusGauge() throws UnirestException {
+    void meterRateIsReportedAsPrometheusGauge() throws IOException {
         Meter testMeter = new TestMeter();
 
         assertThatGaugeIsExported(testMeter, "testMeter", "5.0");
     }
 
     private void assertThatGaugeIsExported(Metric metric, String name, String expectedValue)
-            throws UnirestException {
+            throws IOException {
         assertThat(addMetricAndPollResponse(metric, name))
                 .contains(createExpectedPollResponse(name, "", "gauge", expectedValue));
     }
 
     @Test
-    void histogramIsReportedAsPrometheusSummary() throws UnirestException {
+    void histogramIsReportedAsPrometheusSummary() throws IOException {
         Histogram testHistogram = new TestHistogram();
 
         String histogramName = "testHistogram";
@@ -151,7 +148,7 @@ class PrometheusReporterTest {
      * name still exist.
      */
     @Test
-    void metricIsRemovedWhileOtherMetricsWithSameNameExist() throws UnirestException {
+    void metricIsRemovedWhileOtherMetricsWithSameNameExist() throws IOException {
         String metricName = "metric";
 
         Counter metric1 = new SimpleCounter();
@@ -167,7 +164,7 @@ class PrometheusReporterTest {
         reporter.notifyOfAddedMetric(metric2, metricName, metricGroup2);
         reporter.notifyOfRemovedMetric(metric1, metricName, metricGroup);
 
-        String response = pollMetrics(reporter.getPort()).getBody();
+        String response = pollMetrics(reporter.getPort());
 
         assertThat(response).contains("some_value").doesNotContain(labelValueThatShouldBeRemoved);
     }
@@ -232,46 +229,31 @@ class PrometheusReporterTest {
 
     @Test
     void canStartTwoReportersWhenUsingPortRange() {
-        final Iterator<Integer> portRange =
-                Iterators.concat(
-                        Iterators.singletonIterator(reporter.getPort()), portRangeProvider.next());
-        new PrometheusReporter(portRange).close();
+        new PrometheusReporter(Arrays.asList(reporter.getPort(), 0).iterator()).close();
     }
 
-    /** Utility class providing distinct port ranges. */
-    private static class PortRangeProvider implements Iterator<Iterator<Integer>> {
-
-        private int base = 9000;
-
-        @Override
-        public boolean hasNext() {
-            return base < 14000; // arbitrary limit that should be sufficient for test purposes
-        }
-
-        /**
-         * Returns the next port range containing exactly 100 ports.
-         *
-         * @return next port range
-         */
-        public Iterator<Integer> next() {
-            if (!hasNext()) {
-                throw new NoSuchElementException();
-            }
-            int lowEnd = base;
-            int highEnd = base + 99;
-            base += 100;
-            return NetUtils.getPortRangeFromString(lowEnd + "-" + highEnd);
-        }
-    }
-
-    private String addMetricAndPollResponse(Metric metric, String metricName)
-            throws UnirestException {
+    private String addMetricAndPollResponse(Metric metric, String metricName) throws IOException {
         reporter.notifyOfAddedMetric(metric, metricName, metricGroup);
-        return pollMetrics(reporter.getPort()).getBody();
+        return pollMetrics(reporter.getPort());
     }
 
-    static HttpResponse<String> pollMetrics(int port) throws UnirestException {
-        return Unirest.get("http://localhost:" + port + "/metrics").asString();
+    static String pollMetrics(int port) throws IOException {
+        URI uri = URI.create("http://127.0.0.1:" + port + "/metrics");
+        HttpURLConnection connection =
+                (HttpURLConnection) uri.toURL().openConnection(Proxy.NO_PROXY);
+        try {
+            connection.setInstanceFollowRedirects(false);
+            connection.setConnectTimeout(5000);
+            connection.setReadTimeout(5000);
+            assertThat(connection.getResponseCode())
+                    .as("HTTP status for GET %s (headers: %s)", uri, connection.getHeaderFields())
+                    .isEqualTo(HttpURLConnection.HTTP_OK);
+            try (InputStream body = connection.getInputStream()) {
+                return new String(body.readAllBytes(), StandardCharsets.UTF_8);
+            }
+        } finally {
+            connection.disconnect();
+        }
     }
 
     private static String createExpectedPollResponse(
@@ -284,7 +266,7 @@ class PrometheusReporterTest {
     }
 
     @Test
-    void labelValueWithHyphenIsPreserved() throws UnirestException {
+    void labelValueWithHyphenIsPreserved() throws IOException {
         String[] labelNames = {"table"};
         String[] labelValues = {"metrics-test"};
         MetricGroup groupWithHyphen =
@@ -296,7 +278,7 @@ class PrometheusReporterTest {
 
         reporter.notifyOfAddedMetric(counter, "testCounter", groupWithHyphen);
 
-        String response = pollMetrics(reporter.getPort()).getBody();
+        String response = pollMetrics(reporter.getPort());
         assertThat(response).contains("table=\"metrics-test\"");
     }
 }

@@ -970,6 +970,36 @@ class AutoPartitionManagerTest {
     }
 
     @Test
+    void testQueuedPartitionCreationAfterTableRecreation() throws Exception {
+        ManuallyTriggeredScheduledExecutorService executor =
+                new ManuallyTriggeredScheduledExecutorService();
+        try (AutoPartitionManager manager =
+                new AutoPartitionManager(
+                        new TestingServerMetadataCache(3),
+                        metadataManager,
+                        remoteDirDynamicLoader,
+                        new Configuration(),
+                        disabledCapacityController(),
+                        new ManualClock(0),
+                        executor)) {
+            manager.start();
+            TableInfo oldTable = createPartitionedTable(-1, 1, AutoPartitionTimeUnit.HOUR);
+            TablePath path = oldTable.getTablePath();
+            manager.addAutoPartitionTable(oldTable, true);
+
+            metadataManager.dropTable(path, false);
+            zookeeperClient.registerTable(
+                    path,
+                    TableRegistration.newTable(
+                            oldTable.getTableId() + 1,
+                            remoteDataDir,
+                            oldTable.toTableDescriptor()));
+            executor.triggerNonPeriodicScheduledTask();
+            assertThat(zookeeperClient.getPartitions(path)).isEmpty();
+        }
+    }
+
+    @Test
     void testUpdateAutoPartitionNumPrecreate() throws Exception {
         ZonedDateTime startTime =
                 LocalDateTime.parse("2024-09-10T00:00:00").atZone(ZoneId.systemDefault());

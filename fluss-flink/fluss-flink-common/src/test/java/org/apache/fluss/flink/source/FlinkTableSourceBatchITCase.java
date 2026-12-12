@@ -657,6 +657,8 @@ abstract class FlinkTableSourceBatchITCase extends FlinkTestBase {
                                         + " with ('bucket.num' = '4', 'table.changelog.image' = 'wal')",
                                 tableName))
                 .await();
+        long tableId = admin.getTableInfo(TablePath.of(databaseName, tableName)).get().getTableId();
+        FLUSS_CLUSTER_EXTENSION.waitUntilTableReady(tableId);
 
         String query = String.format("SELECT COUNT(*) FROM %s", tableName);
         assertThatThrownBy(() -> tEnv.explainSql(query))

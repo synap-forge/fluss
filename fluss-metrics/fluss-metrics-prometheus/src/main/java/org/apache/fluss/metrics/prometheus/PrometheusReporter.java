@@ -35,19 +35,18 @@ public class PrometheusReporter extends AbstractPrometheusReporter {
     private static final Logger LOG = LoggerFactory.getLogger(PrometheusReporter.class);
 
     private HTTPServer httpServer;
-    private int port;
 
     int getPort() {
         checkState(httpServer != null, "Server has not been initialized.");
-        return port;
+        return httpServer.getPort();
     }
 
     PrometheusReporter(Iterator<Integer> ports) {
         while (ports.hasNext()) {
-            port = ports.next();
+            int port = ports.next();
             try {
                 httpServer = new HTTPServer(new InetSocketAddress(port), this.registry);
-                LOG.info("Started PrometheusReporter HTTP server on port {}.", port);
+                LOG.info("Started PrometheusReporter HTTP server on port {}.", getPort());
                 break;
             } catch (IOException ioe) { // assume port conflict
                 LOG.debug("Could not start PrometheusReporter HTTP server on port {}.", port, ioe);
