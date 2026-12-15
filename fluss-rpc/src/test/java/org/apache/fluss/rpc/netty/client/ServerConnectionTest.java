@@ -59,7 +59,6 @@ import org.apache.fluss.shaded.netty4.io.netty.bootstrap.Bootstrap;
 import org.apache.fluss.shaded.netty4.io.netty.buffer.ByteBuf;
 import org.apache.fluss.shaded.netty4.io.netty.channel.ChannelFuture;
 import org.apache.fluss.shaded.netty4.io.netty.channel.EventLoopGroup;
-import org.apache.fluss.utils.NetUtils;
 
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -86,7 +85,6 @@ import static org.apache.fluss.metrics.MetricNames.CLIENT_RESPONSES_RATE_AVG;
 import static org.apache.fluss.metrics.MetricNames.CLIENT_RESPONSES_RATE_TOTAL;
 import static org.apache.fluss.rpc.netty.NettyUtils.getClientSocketChannelClass;
 import static org.apache.fluss.rpc.netty.NettyUtils.newEventLoopGroup;
-import static org.apache.fluss.utils.NetUtils.getAvailablePort;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
@@ -392,27 +390,24 @@ public class ServerConnectionTest {
     }
 
     private void buildNettyServer(TestingGatewayService gatewayService) throws Exception {
-        try (NetUtils.Port availablePort = getAvailablePort();
-                NetUtils.Port availablePort2 = getAvailablePort()) {
-            serverNode =
-                    new ServerNode(
-                            1, "localhost", availablePort.getPort(), ServerType.TABLET_SERVER);
-            serverNode2 =
-                    new ServerNode(
-                            2, "localhost", availablePort2.getPort(), ServerType.TABLET_SERVER);
-            service = gatewayService;
-            MetricGroup metricGroup = NOPMetricsGroup.newInstance();
-            nettyServer =
-                    new NettyServer(
-                            conf,
-                            Arrays.asList(
-                                    new Endpoint(serverNode.host(), serverNode.port(), "INTERNAL"),
-                                    new Endpoint(serverNode2.host(), serverNode2.port(), "CLIENT")),
-                            service,
-                            metricGroup,
-                            RequestsMetrics.createCoordinatorServerRequestMetrics(metricGroup));
-            nettyServer.start();
-        }
+        service = gatewayService;
+        MetricGroup metricGroup = NOPMetricsGroup.newInstance();
+        nettyServer =
+                new NettyServer(
+                        conf,
+                        Arrays.asList(
+                                new Endpoint("localhost", 0, "INTERNAL"),
+                                new Endpoint("localhost", 0, "CLIENT")),
+                        service,
+                        metricGroup,
+                        RequestsMetrics.createCoordinatorServerRequestMetrics(metricGroup));
+        nettyServer.start();
+        Endpoint internal = nettyServer.getBindEndpoints().get(0);
+        Endpoint client = nettyServer.getBindEndpoints().get(1);
+        serverNode =
+                new ServerNode(1, internal.getHost(), internal.getPort(), ServerType.TABLET_SERVER);
+        serverNode2 =
+                new ServerNode(2, client.getHost(), client.getPort(), ServerType.TABLET_SERVER);
     }
 
     private static class OldWriteGatewayService extends TestingTabletGatewayService {

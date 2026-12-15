@@ -18,6 +18,7 @@
 package org.apache.fluss.client.table;
 
 import org.apache.fluss.client.ConnectionFactory;
+import org.apache.fluss.client.FlussConnection;
 import org.apache.fluss.client.admin.ClientToServerITCaseBase;
 import org.apache.fluss.client.lookup.Lookuper;
 import org.apache.fluss.client.table.scanner.ScanRecord;
@@ -31,6 +32,7 @@ import org.apache.fluss.config.ConfigOptions;
 import org.apache.fluss.exception.BucketRescaleException;
 import org.apache.fluss.exception.InvalidAlterTableException;
 import org.apache.fluss.metadata.PartitionInfo;
+import org.apache.fluss.metadata.PhysicalTablePath;
 import org.apache.fluss.metadata.Schema;
 import org.apache.fluss.metadata.TableBucket;
 import org.apache.fluss.metadata.TableChange;
@@ -358,6 +360,10 @@ class PartitionBucketCountRescaleITCase extends ClientToServerITCaseBase {
         Lookuper prefixLookuper =
                 table.newLookup().lookupBy(Arrays.asList("a", "c")).createLookuper();
         for (String partitionName : OLD_NEW_PARTITIONS) {
+            ((FlussConnection) conn)
+                    .getMetadataUpdater()
+                    .invalidPhysicalTableBucketMeta(
+                            Collections.singleton(PhysicalTablePath.of(tablePath, partitionName)));
             for (int a = 0; a < aCardinality; a++) {
                 List<InternalRow> rows =
                         prefixLookuper.lookup(row(a, partitionName)).get().getRowList();

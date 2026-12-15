@@ -1165,10 +1165,11 @@ class ReplicaManagerTest extends ReplicaTestBase {
         InternalRow row3 = valueDecoder.decodeValue(mixed.get(1)).row;
         assertThat(row3.getLong(2)).isEqualTo(3L); // continues sequence
 
-        // The insert response returns before the async KV flush publishes the high watermark.
-        waitUntilHighWatermark(tb, 3);
+        // Empty batches can consume offsets without adding changelog rows.
+        long endOffset =
+                replicaManager.getReplicaOrException(tb).getLogTablet().localLogEndOffset();
+        waitUntilHighWatermark(tb, endOffset);
         FetchLogResultForBucket logResult = fetchLog(tb, 0L);
-        assertThat(logResult.getHighWatermark()).isEqualTo(3L);
         LogRecords records = logResult.records();
         List<Object[]> expected =
                 Arrays.asList(

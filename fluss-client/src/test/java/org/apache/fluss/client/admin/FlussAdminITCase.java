@@ -125,6 +125,7 @@ import static org.apache.fluss.record.TestData.DATA1_SCHEMA;
 import static org.apache.fluss.row.encode.KvValueLayout.PLAIN;
 import static org.apache.fluss.testutils.DataTestUtils.row;
 import static org.apache.fluss.testutils.InternalRowAssert.assertThatRow;
+import static org.apache.fluss.testutils.common.CommonTestUtils.retry;
 import static org.apache.fluss.testutils.common.CommonTestUtils.waitUntil;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -2903,11 +2904,8 @@ class FlussAdminITCase extends ClientToServerITCaseBase {
         long tableId = createTable(tablePath, tableDescriptor, true);
         waitAllReplicasReady(tableId, 3);
 
-        // Phase 1: Cluster is healthy — status should be GREEN.
-        ClusterHealth health = admin.getClusterHealth().get();
-        assertThat(health.getStatus()).isEqualTo(ClusterHealthStatus.GREEN);
-        assertThat(health.getNumReplicas()).isEqualTo(health.getInSyncReplicas());
-        assertThat(health.getNumLeaderReplicas()).isEqualTo(health.getActiveLeaderReplicas());
+        // Phase 1: Wait for all buckets in the shared cluster, not just this table's replicas.
+        awaitGreenClusterHealth();
 
         // Phase 2: Stop one tablet server (simulate server crash during rolling upgrade).
         int stoppedServerId = 0;
@@ -2934,15 +2932,18 @@ class FlussAdminITCase extends ClientToServerITCaseBase {
             FLUSS_CLUSTER_EXTENSION.waitUntilReplicaExpandToIsr(tb, stoppedServerId);
         }
 
-        waitUntil(
-                () -> admin.getClusterHealth().get().getStatus() == ClusterHealthStatus.GREEN,
-                Duration.ofMinutes(1),
-                "Cluster should return to GREEN after server restart");
+        awaitGreenClusterHealth();
+    }
 
-        ClusterHealth afterRecovery = admin.getClusterHealth().get();
-        assertThat(afterRecovery.getStatus()).isEqualTo(ClusterHealthStatus.GREEN);
-        assertThat(afterRecovery.getNumReplicas()).isEqualTo(afterRecovery.getInSyncReplicas());
-        assertThat(afterRecovery.getNumLeaderReplicas())
-                .isEqualTo(afterRecovery.getActiveLeaderReplicas());
+    private void awaitGreenClusterHealth() {
+        retry(
+                Duration.ofMinutes(1),
+                () -> {
+                    ClusterHealth health = admin.getClusterHealth().get();
+                    assertThat(health.getStatus()).isEqualTo(ClusterHealthStatus.GREEN);
+                    assertThat(health.getNumReplicas()).isEqualTo(health.getInSyncReplicas());
+                    assertThat(health.getNumLeaderReplicas())
+                            .isEqualTo(health.getActiveLeaderReplicas());
+                });
     }
 }

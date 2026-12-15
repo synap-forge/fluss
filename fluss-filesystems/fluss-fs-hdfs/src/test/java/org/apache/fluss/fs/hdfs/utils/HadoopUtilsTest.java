@@ -26,10 +26,12 @@ import org.apache.hadoop.security.token.Token;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 import org.mockito.Mockito;
-import sun.security.krb5.KrbException;
 
-import java.nio.file.Paths;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.security.PrivilegedAction;
 import java.util.HashMap;
 import java.util.Map;
 
@@ -40,7 +42,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 class HadoopUtilsTest {
 
     @BeforeAll
-    static void setPropertiesToEnableKerberosConfigInit() throws KrbException {
+    static void setPropertiesToEnableKerberosConfigInit() throws Exception {
         System.setProperty("java.security.krb5.realm", "EXAMPLE.COM");
         System.setProperty("java.security.krb5.kdc", "kdc");
         System.setProperty("java.security.krb5.conf", "/dev/null");
@@ -146,35 +148,27 @@ class HadoopUtilsTest {
     }
 
     @Test
-    void testGetConfigurationFromHadoopEnv() throws Exception {
-        String testHadoopHomeDir =
-                Paths.get(getClass().getResource("/core-site.xml").toURI())
-                        .getParent()
-                        .toFile()
-                        .getAbsolutePath();
-
-        final Map<String, String> originalEnv = System.getenv();
-        final Map<String, String> newEnv = new HashMap<>(originalEnv);
-        // test get from HADOOP_HOME
-        newEnv.put("HADOOP_HOME", testHadoopHomeDir);
-        CommonTestUtils.setEnv(newEnv);
+    void testGetConfigurationFromHadoopEnv(@TempDir Path home) throws Exception {
+        Path confDir = Files.createDirectory(home.resolve("conf"));
+        Files.writeString(
+                confDir.resolve("core-site.xml"),
+                "<configuration><property><name>env.test.key</name><value>from-env</value>"
+                        + "</property></configuration>");
+        UserGroupInformation user = UserGroupInformation.createRemoteUser("test-user");
+        org.apache.fluss.config.Configuration config = new org.apache.fluss.config.Configuration();
+        PrivilegedAction<Configuration> load = () -> HadoopUtils.getHadoopConfiguration(config);
+        Map<String, String> originalEnv = new HashMap<>(System.getenv());
+        Map<String, String> newEnv = new HashMap<>(originalEnv);
         try {
-            org.apache.fluss.config.Configuration configuration =
-                    new org.apache.fluss.config.Configuration();
-            Configuration hadoopConf = HadoopUtils.getHadoopConfiguration(configuration);
-            assertThat(hadoopConf.get("cp_conf_key")).isEqualTo("oompf!");
-        } finally {
-            CommonTestUtils.setEnv(originalEnv);
-        }
+            newEnv.remove("HADOOP_CONF_DIR");
+            newEnv.put("HADOOP_HOME", home.toString());
+            CommonTestUtils.setEnv(newEnv);
+            assertThat(user.doAs(load).get("env.test.key")).isEqualTo("from-env");
 
-        // test get from HADOOP_CONF_DIR
-        newEnv.put("HADOOP_CONF_DIR", testHadoopHomeDir);
-        CommonTestUtils.setEnv(newEnv);
-        try {
-            org.apache.fluss.config.Configuration configuration =
-                    new org.apache.fluss.config.Configuration();
-            Configuration hadoopConf = HadoopUtils.getHadoopConfiguration(configuration);
-            assertThat(hadoopConf.get("cp_conf_key")).isEqualTo("oompf!");
+            newEnv.remove("HADOOP_HOME");
+            newEnv.put("HADOOP_CONF_DIR", confDir.toString());
+            CommonTestUtils.setEnv(newEnv);
+            assertThat(user.doAs(load).get("env.test.key")).isEqualTo("from-env");
         } finally {
             CommonTestUtils.setEnv(originalEnv);
         }

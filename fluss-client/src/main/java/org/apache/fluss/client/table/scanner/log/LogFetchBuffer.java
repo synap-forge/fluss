@@ -35,7 +35,6 @@ import java.util.HashSet;
 import java.util.LinkedList;
 import java.util.Map;
 import java.util.Set;
-import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.locks.Condition;
 import java.util.concurrent.locks.Lock;
@@ -174,6 +173,7 @@ public class LogFetchBuffer implements AutoCloseable {
      *   <li>The buffer was populated during the wait
      *   <li>The time out
      *   <li>The thread was interrupted
+     *   <li>A wakeup was requested
      * </ol>
      *
      * @param deadlineNanos the deadline time to wait until
@@ -193,13 +193,9 @@ public class LogFetchBuffer implements AutoCloseable {
                             return false;
                         }
 
-                        if (notEmptyCondition.await(remainingNanos, TimeUnit.NANOSECONDS)) {
-                            // true for signal
-                            return true;
-                        }
+                        notEmptyCondition.awaitNanos(remainingNanos);
                     }
 
-                    // true for wakeup or we have data to return
                     return true;
                 });
     }

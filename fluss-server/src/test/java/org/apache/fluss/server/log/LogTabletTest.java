@@ -31,9 +31,10 @@ import org.apache.fluss.record.MemoryLogRecords;
 import org.apache.fluss.server.metrics.group.TestingMetricGroups;
 import org.apache.fluss.types.RowType;
 import org.apache.fluss.utils.CloseableIterator;
+import org.apache.fluss.utils.clock.Clock;
+import org.apache.fluss.utils.clock.ManualClock;
 import org.apache.fluss.utils.clock.SystemClock;
 import org.apache.fluss.utils.concurrent.FlussScheduler;
-import org.apache.fluss.utils.concurrent.Scheduler;
 
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -325,6 +326,19 @@ final class LogTabletTest extends LogTestBase {
     }
 
     @Test
+    void testLeaderRejectsMissingFirstBatchWithManualClock() throws Exception {
+        LogTablet tablet = createLogTablet(conf, new ManualClock());
+        assertThatThrownBy(
+                        () ->
+                                tablet.appendAsLeader(
+                                        genMemoryLogRecordsWithWriterId(DATA1, 1L, 1, 0)))
+                .isInstanceOf(OutOfOrderSequenceException.class);
+        tablet.appendAsLeader(genMemoryLogRecordsWithWriterId(DATA1, 1L, 0, 0));
+        tablet.appendAsLeader(genMemoryLogRecordsWithWriterId(DATA1, 1L, 1, 0));
+        assertThat(tablet.localLogEndOffset()).isEqualTo(2L * DATA1.size());
+    }
+
+    @Test
     void testNonSequentialAppend() throws Exception {
         long writerId = 1L;
         MemoryLogRecords records = genMemoryLogRecordsWithWriterId(DATA1, writerId, 0, 0);
@@ -604,14 +618,16 @@ final class LogTabletTest extends LogTestBase {
     }
 
     private LogTablet createLogTablet(Configuration config) throws Exception {
+        return createLogTablet(config, SystemClock.getInstance());
+    }
+
+    private LogTablet createLogTablet(Configuration config, Clock clock) throws Exception {
         File logDir =
                 LogTestUtils.makeRandomLogTabletDir(
                         tempDir,
                         DATA1_TABLE_PATH.getDatabaseName(),
                         DATA1_TABLE_ID,
                         DATA1_TABLE_PATH.getTableName());
-        Scheduler scheduler = new FlussScheduler(1);
-        scheduler.startup();
         return LogTablet.create(
                 tempDir,
                 PhysicalTablePath.of(DATA1_TABLE_PATH),
@@ -625,7 +641,7 @@ final class LogTabletTest extends LogTestBase {
                 LogFormat.ARROW,
                 1,
                 false,
-                SystemClock.getInstance(),
+                clock,
                 true);
     }
 

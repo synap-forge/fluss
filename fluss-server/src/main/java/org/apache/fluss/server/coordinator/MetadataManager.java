@@ -58,6 +58,7 @@ import org.apache.fluss.server.zk.data.PartitionAssignment;
 import org.apache.fluss.server.zk.data.PartitionRegistration;
 import org.apache.fluss.server.zk.data.TableAssignment;
 import org.apache.fluss.server.zk.data.TableRegistration;
+import org.apache.fluss.shaded.guava32.com.google.common.util.concurrent.Striped;
 import org.apache.fluss.shaded.zookeeper3.org.apache.zookeeper.KeeperException;
 import org.apache.fluss.utils.function.RunnableWithException;
 import org.apache.fluss.utils.function.ThrowingRunnable;
@@ -78,10 +79,12 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.Callable;
+import java.util.concurrent.locks.Lock;
 import java.util.function.BiConsumer;
 
 import static org.apache.fluss.server.utils.TableDescriptorValidation.validateAlterTableProperties;
 import static org.apache.fluss.server.utils.TableDescriptorValidation.validateAlterTableSchema;
+import static org.apache.fluss.utils.concurrent.LockUtils.inLock;
 
 /** A manager for metadata. */
 public class MetadataManager {
@@ -95,6 +98,8 @@ public class MetadataManager {
     private static final int MAX_ALTER_TABLE_RETRIES = 3;
 
     private final ZooKeeperClient zookeeperClient;
+    // Partition znodes are keyed by path, which can be reused by a different table after DROP.
+    private final Striped<Lock> tableLifecycleLocks = Striped.lock(64);
     private final int maxPartitionNum;
     private final int maxBucketNum;
     private final LakeCatalogDynamicLoader lakeCatalogDynamicLoader;
@@ -362,6 +367,12 @@ public class MetadataManager {
 
     public void dropTable(TablePath tablePath, boolean ignoreIfNotExists)
             throws TableNotExistException {
+        inLock(
+                tableLifecycleLocks.get(tablePath),
+                () -> dropTableLocked(tablePath, ignoreIfNotExists));
+    }
+
+    private void dropTableLocked(TablePath tablePath, boolean ignoreIfNotExists) {
         if (!tableExists(tablePath)) {
             if (ignoreIfNotExists) {
                 return;
@@ -1221,6 +1232,36 @@ public class MetadataManager {
      * created under; it becomes the partition's own persisted bucket count from here on.
      */
     public void createPartition(
+            TablePath tablePath,
+            long tableId,
+            String remoteDataDir,
+            PartitionAssignment partitionAssignment,
+            ResolvedPartitionSpec partition,
+            boolean ignoreIfExists,
+            int bucketCount) {
+        inLock(
+                tableLifecycleLocks.get(tablePath),
+                () -> {
+                    if (getTableRegistration(tablePath).tableId != tableId) {
+                        throw new TableNotExistException(
+                                "Table "
+                                        + tablePath
+                                        + " with id "
+                                        + tableId
+                                        + " no longer exists.");
+                    }
+                    createPartitionLocked(
+                            tablePath,
+                            tableId,
+                            remoteDataDir,
+                            partitionAssignment,
+                            partition,
+                            ignoreIfExists,
+                            bucketCount);
+                });
+    }
+
+    private void createPartitionLocked(
             TablePath tablePath,
             long tableId,
             String remoteDataDir,

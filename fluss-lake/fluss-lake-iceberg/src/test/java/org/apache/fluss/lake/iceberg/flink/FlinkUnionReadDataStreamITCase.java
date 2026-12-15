@@ -36,6 +36,7 @@ import org.apache.fluss.types.RowType;
 import org.apache.flink.api.common.RuntimeExecutionMode;
 import org.apache.flink.api.common.eventtime.WatermarkStrategy;
 import org.apache.flink.core.execution.JobClient;
+import org.apache.flink.runtime.client.JobCancellationException;
 import org.apache.flink.streaming.api.datastream.DataStreamSource;
 import org.apache.flink.streaming.api.environment.StreamExecutionEnvironment;
 import org.apache.flink.table.data.RowData;
@@ -57,6 +58,7 @@ import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
+import java.util.concurrent.TimeUnit;
 import java.util.stream.Collectors;
 
 import static org.apache.fluss.lake.iceberg.utils.IcebergConversions.toIceberg;
@@ -108,7 +110,7 @@ public class FlinkUnionReadDataStreamITCase extends FlinkUnionReadTestBase {
         assertIcebergContainsExactly(tablePath, isPartitioned, firstBatch);
 
         // written after tiering stops, so this batch lives only in Fluss
-        tieringJob.cancel().get();
+        stopTiering(tieringJob);
         List<Row> secondBatch = new ArrayList<>();
         for (String partition : partitions) {
             secondBatch.addAll(appendLogRows(tablePath, 100, 3, partition));
@@ -143,7 +145,7 @@ public class FlinkUnionReadDataStreamITCase extends FlinkUnionReadTestBase {
 
         // update after tiering stops: lives only in the Fluss changelog, read as -U/+U on top of
         // the Iceberg snapshot read as +I
-        tieringJob.cancel().get();
+        stopTiering(tieringJob);
         List<Row> changelog = new ArrayList<>();
         for (String partition : partitions) {
             changelog.addAll(updateRow(tablePath, 1, partition));
@@ -173,7 +175,7 @@ public class FlinkUnionReadDataStreamITCase extends FlinkUnionReadTestBase {
         waitUntilBucketSynced(tablePath, tableId, DEFAULT_BUCKET_NUM, false);
         assertIcebergContainsExactly(tablePath, false, firstBatch);
 
-        tieringJob.cancel().get();
+        stopTiering(tieringJob);
         List<Row> secondBatch = appendLogRows(tablePath, 100, 3, null);
         assertIcebergContainsExactly(tablePath, false, firstBatch);
 
@@ -204,7 +206,7 @@ public class FlinkUnionReadDataStreamITCase extends FlinkUnionReadTestBase {
         assertIcebergContainsExactly(tablePath, false, firstBatch);
 
         // amounts 1000..1020, written after tiering stops so they live only in the Fluss log
-        tieringJob.cancel().get();
+        stopTiering(tieringJob);
         List<Row> secondBatch = appendLogRows(tablePath, 100, 3, null);
         assertIcebergContainsExactly(tablePath, false, firstBatch);
 
@@ -267,7 +269,7 @@ public class FlinkUnionReadDataStreamITCase extends FlinkUnionReadTestBase {
         waitUntilBucketSynced(tablePath, tableId, DEFAULT_BUCKET_NUM, false);
         assertIcebergContainsExactly(tablePath, false, firstBatch);
 
-        tieringJob.cancel().get();
+        stopTiering(tieringJob);
         List<Row> secondBatch = appendLogRows(tablePath, 100, 3, null);
         assertIcebergContainsExactly(tablePath, false, firstBatch);
 
@@ -308,6 +310,12 @@ public class FlinkUnionReadDataStreamITCase extends FlinkUnionReadTestBase {
             builder.setProjectedFields(projectedFields);
         }
         return builder.build();
+    }
+
+    private static void stopTiering(JobClient job) throws Exception {
+        job.cancel().get();
+        assertThatThrownBy(() -> job.getJobExecutionResult().get(1, TimeUnit.MINUTES))
+                .hasCauseInstanceOf(JobCancellationException.class);
     }
 
     private List<Row> collect(FlussSource<RowData> source, int expectedCount, int[] cols)

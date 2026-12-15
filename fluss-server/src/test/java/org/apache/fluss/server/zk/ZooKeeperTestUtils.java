@@ -26,6 +26,9 @@ import org.apache.curator.test.TestingServer;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
+import java.io.IOException;
+import java.net.InetAddress;
+import java.net.ServerSocket;
 import java.util.HashMap;
 import java.util.Map;
 
@@ -49,25 +52,31 @@ public class ZooKeeperTestUtils {
         return ZooKeeperUtils.startZookeeperClient(config, fatalErrorHandler);
     }
 
-    private static InstanceSpec getZookeeperInstanceSpecWithIncreasedSessionTimeout() {
+    private static InstanceSpec getZookeeperInstanceSpecWithIncreasedSessionTimeout()
+            throws IOException {
         // this gives us the default settings
         final InstanceSpec instanceSpec = InstanceSpec.newInstanceSpec();
 
         final Map<String, Object> properties = new HashMap<>();
         properties.put("maxSessionTimeout", "60000");
+        String host = "127.0.0.1";
+        properties.put("clientPortAddress", host);
 
         final boolean deleteDataDirectoryOnClose = true;
 
-        return new InstanceSpec(
-                instanceSpec.getDataDirectory(),
-                instanceSpec.getPort(),
-                instanceSpec.getElectionPort(),
-                instanceSpec.getQuorumPort(),
-                deleteDataDirectoryOnClose,
-                instanceSpec.getServerId(),
-                instanceSpec.getTickTime(),
-                instanceSpec.getMaxClientCnxns(),
-                properties,
-                instanceSpec.getHostname());
+        // Curator 5.4 advertises the configured port, so select it on the same address clients use.
+        try (ServerSocket socket = new ServerSocket(0, 1, InetAddress.getByName(host))) {
+            return new InstanceSpec(
+                    instanceSpec.getDataDirectory(),
+                    socket.getLocalPort(),
+                    instanceSpec.getElectionPort(),
+                    instanceSpec.getQuorumPort(),
+                    deleteDataDirectoryOnClose,
+                    instanceSpec.getServerId(),
+                    instanceSpec.getTickTime(),
+                    instanceSpec.getMaxClientCnxns(),
+                    properties,
+                    host);
+        }
     }
 }

@@ -60,7 +60,7 @@ flowchart TD
 
 ### Java Version
 
-Fluss requires **Java 11 or later**, with Java 17 recommended (see [Deploying Fluss](../../install-deploy/deploying-local-cluster.md)).
+Fluss requires **Java 25** (see [Deploying Fluss](../../install-deploy/deploying-local-cluster.md)).
 
 > **NOTE**: The 0.9.1 release binaries do not run on Java 11 — the Tablet Server fails with `NoSuchMethodError: MappedByteBuffer.duplicate()` because the release was compiled on a newer JDK. Use Java 17+ with the 0.9.1 binaries, or build Fluss from source on JDK 11.
 
@@ -241,8 +241,8 @@ This section shows the complete setup from a blank Linux machine to data queryab
 
 ```bash
 # — 1. Install prerequisites —
-# Java 17+ required (Amazon Corretto, OpenJDK, etc.)
-java -version  # Must show 17+
+# Java 25 required (Amazon Corretto, OpenJDK, etc.)
+java -version  # Must show 25
 
 # — 2. Install ZooKeeper —
 wget -q https://archive.apache.org/dist/zookeeper/zookeeper-3.8.4/apache-zookeeper-3.8.4-bin.tar.gz
@@ -422,6 +422,6 @@ For details on union reads and streaming reads, see [Union Read](../union-read.m
 ## Further Reading
 
 - [Iceberg Integration](../datalake-formats/iceberg.md) — Table mapping, data types, supported catalog types, and limitations
-- [Streaming Lakehouse Overview](../overview.mdx) — General tiered storage concepts
+- [Lakestream Overview](../overview.mdx) — General tiered storage concepts
 - [S3 Filesystem](../../maintenance/tiered-storage/filesystems/s3.md) — Configuring S3 as Fluss remote storage
 - [Iceberg AWS Docs](https://iceberg.apache.org/docs/1.10.1/aws/) — Full reference for Glue and S3 properties

@@ -83,6 +83,17 @@
 
     <dependencyManagement>
         <dependencies>
+            <!-- Spark's older Hadoop client calls Subject.getSubject, removed on Java 25. -->
+            <dependency>
+                <groupId>org.apache.hadoop</groupId>
+                <artifactId>hadoop-client-api</artifactId>
+                <version>${fluss.hadoop.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>org.apache.hadoop</groupId>
+                <artifactId>hadoop-client-runtime</artifactId>
+                <version>${fluss.hadoop.version}</version>
+            </dependency>
             <dependency>
                 <groupId>org.apache.spark</groupId>
                 <artifactId>spark-sql_${scala.binary.version}</artifactId>
@@ -252,11 +263,7 @@
                     <configuration>
                         <source>${target.java.version}</source>
                         <target>${target.java.version}</target>
-                            <useIncrementalCompilation>true</useIncrementalCompilation>
-                            <skipMain>true</skipMain>
-                            <excludes>
-                                <exclude>**/FlussSqlExtension*.java</exclude>
-                            </excludes>
+                        <useIncrementalCompilation>true</useIncrementalCompilation>
                         <compilerArgs>
                             <arg>-Xpkginfo:always</arg>
                             <arg>-Xlint:deprecation</arg>

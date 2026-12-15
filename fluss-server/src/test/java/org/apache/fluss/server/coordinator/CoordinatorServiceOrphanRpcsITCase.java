@@ -41,7 +41,6 @@ import org.apache.fluss.server.zk.ZooKeeperClient;
 import org.apache.fluss.server.zk.data.RemoteLogManifestHandle;
 import org.apache.fluss.types.DataTypes;
 
-import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.RegisterExtension;
 import org.junit.jupiter.api.io.TempDir;
@@ -80,15 +79,14 @@ class CoordinatorServiceOrphanRpcsITCase {
 
     private static final int MAX_SNAPSHOTS_TO_RETAIN = 2;
 
-    private static long pkTableId;
     @TempDir static Path tempDir;
 
-    @BeforeAll
-    static void setupTables() throws Exception {
-        pkTableId =
+    private long createPkTable() throws Exception {
+        long pkTableId =
                 RpcMessageTestUtils.createTable(
                         FLUSS_CLUSTER_EXTENSION, PK_TABLE_PATH, PK_TABLE_DESCRIPTOR);
         FLUSS_CLUSTER_EXTENSION.waitUntilTableReady(pkTableId);
+        return pkTableId;
     }
 
     // -------------------------------------------------------------------------
@@ -133,6 +131,7 @@ class CoordinatorServiceOrphanRpcsITCase {
 
     @Test
     void listSnapshotsReturnsRetainedSubset() throws Exception {
+        long pkTableId = createPkTable();
         TableBucket tb = new TableBucket(pkTableId, 0);
         CompletedSnapshotStore store = createTestStore(snapshot -> false);
         for (long snapId = 1L; snapId <= 4L; snapId++) {
@@ -158,6 +157,7 @@ class CoordinatorServiceOrphanRpcsITCase {
 
     @Test
     void listSnapshotsReturnsStillInUseBeyondRetention() throws Exception {
+        long pkTableId = createPkTable();
         TableBucket tb = new TableBucket(pkTableId, 1);
         CompletedSnapshotStore store = createTestStore(snapshot -> snapshot.getSnapshotID() == 1L);
         for (long snapId = 1L; snapId <= 4L; snapId++) {
