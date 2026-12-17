@@ -24,6 +24,14 @@ on:
     tags: ['v*']
 
 jobs:
+  # The small Flink connector image builds in parallel with the server image, so it adds no wall time.
+  # It can also be run on its own: see fluss-flink-connector-image.yaml.
+  connector:
+    permissions:
+      contents: read
+      packages: write
+    uses: ./.github/workflows/fluss-flink-connector-image.yaml
+
   image:
     runs-on: ubuntu-latest
     timeout-minutes: 180
