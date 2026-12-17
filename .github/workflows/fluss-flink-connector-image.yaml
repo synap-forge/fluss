@@ -1,0 +1,158 @@
+################################################################################
+#  Licensed to the Apache Software Foundation (ASF) under one
+#  or more contributor license agreements.  See the NOTICE file
+#  distributed with this work for additional information
+#  regarding copyright ownership.  The ASF licenses this file
+#  to you under the Apache License, Version 2.0 (the
+#  "License"); you may not use this file except in compliance
+#  with the License.  You may obtain a copy of the License at
+#
+#      http://www.apache.org/licenses/LICENSE-2.0
+#
+#  Unless required by applicable law or agreed to in writing, software
+#  distributed under the License is distributed on an "AS IS" BASIS,
+#  WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+#  See the License for the specific language governing permissions and
+# limitations under the License.
+################################################################################
+
+# Builds only the Fluss Flink 2.3 connector (no tests, no full distribution) and wraps the jar in a
+# small multi-arch image, so a Flink pod can copy it into its lib/ directory with an init container.
+#
+# Run it by hand (Actions > Run workflow), or it runs next to the server image: docker-image.yaml calls it.
+name: "Build Fluss Flink Connector Image"
+
+on:
+  workflow_dispatch:
+    inputs:
+      flink-release:
+        description: "Flink fork release to build against (immutable 2.3.x-jdk25.N)"
+        type: string
+        default: "2.3.0-jdk25.2"
+      image-version:
+        description: "Immutable release tag, for example 1.1-jdk25.2 (the same as the server image). Empty keeps the old <version>-flink2.3 tag."
+        type: string
+        required: false
+      publish:
+        description: "Push the image to GHCR (untick for a build-only check)"
+        type: boolean
+        default: true
+  workflow_call:
+    inputs:
+      flink-release:
+        type: string
+        default: "2.3.0-jdk25.2"
+      image-version:
+        type: string
+        default: ""
+      publish:
+        type: boolean
+        default: true
+
+jobs:
+  connector-image:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      packages: write
+    env:
+      IMAGE: ghcr.io/${{ github.repository_owner }}/fluss-flink-connector
+    steps:
+      # Fail before the build if the requested version is malformed.
+      - name: Check the image version
+        if: ${{ inputs.image-version != '' }}
+        env:
+          VERSION: ${{ inputs.image-version }}
+        run: |
+          if [[ ! "$VERSION" =~ ^[0-9]+\.[0-9]+(\.[0-9]+)?-jdk25\.[0-9]+$ ]]; then
+            echo "::error::Expected <fluss version>-jdk25.<build>, for example 1.1-jdk25.2"
+            exit 1
+          fi
+
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '25'
+          cache: maven
+
+      # Same Flink fork and settings the CI uses for the 2.3 connectors.
+      - name: Build the 2.3 connector only
+        env:
+          FLINK_RELEASE: ${{ inputs.flink-release }}
+          GITHUB_ACTOR: ${{ github.actor }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          JDK_JAVA_OPTIONS: --sun-misc-unsafe-memory-access=allow
+        run: |
+          if [[ ! "$FLINK_RELEASE" =~ ^2\.3\.[0-9]+-jdk25\.[0-9]+$ ]]; then
+            echo "::error::Expected an immutable 2.3.x-jdk25.N Flink version"
+            exit 1
+          fi
+          ./mvnw -B -ntp -s tools/ci/flink-packages-settings.xml \
+            "-Dflink.2.3.version=$FLINK_RELEASE" -DskipTests package \
+            -pl :fluss-flink-2.3 -am
+
+      - name: Check the jar and stage the docker context
+        run: |
+          shopt -s extglob
+          jars=(fluss-flink/fluss-flink-2.3/target/fluss-flink-2.3-!(original-*|*-sources|*-javadoc|*-tests).jar)
+          [[ ${#jars[@]} == 1 && -f "${jars[0]}" ]] || { echo "::error::expected exactly one connector jar, found: ${jars[*]}"; exit 1; }
+          jar="${jars[0]}"
+          # The catalog and table factories must be discoverable by Flink SQL.
+          # Capture first: `grep -q` closing a pipe early fails under pipefail.
+          listing="$(unzip -l "$jar")"
+          services="$(unzip -p "$jar" META-INF/services/org.apache.flink.table.factories.Factory)"
+          grep -q 'org/apache/fluss/flink/catalog/FlinkCatalogFactory.class' <<<"$listing"
+          grep -q 'org.apache.fluss.flink' <<<"$services"
+          cp "$jar" docker/fluss-flink-connector/fluss-flink-2.3.jar
+          version="${jar##*/fluss-flink-2.3-}"
+          echo "CONNECTOR_VERSION=${version%.jar}" >> "$GITHUB_ENV"
+
+      - uses: docker/setup-qemu-action@v3
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/login-action@v3
+        if: ${{ inputs.publish }}
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      # A release version means one build: refuse to move a tag that already exists.
+      - name: Refuse to overwrite a released version
+        if: ${{ inputs.publish && inputs.image-version != '' }}
+        env:
+          VERSION: ${{ inputs.image-version }}
+        run: |
+          if docker buildx imagetools inspect "${IMAGE}:${VERSION}" >/dev/null 2>&1; then
+            echo "::error::${IMAGE}:${VERSION} already exists; use the next build number"
+            exit 1
+          fi
+
+      - uses: docker/metadata-action@v5
+        id: meta
+        with:
+          images: ${{ env.IMAGE }}
+          tags: |
+            type=raw,value=${{ inputs.image-version }},enable=${{ inputs.image-version != '' }}
+            type=raw,value=${{ env.CONNECTOR_VERSION }}-flink2.3,enable=${{ inputs.image-version == '' }}
+            type=sha
+
+      - uses: docker/build-push-action@v6
+        id: push
+        with:
+          context: docker/fluss-flink-connector
+          platforms: linux/amd64,linux/arm64
+          push: ${{ inputs.publish }}
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+
+      - name: Summary
+        run: |
+          {
+            echo "### Fluss Flink connector image"
+            echo "- image: \`${IMAGE}\`"
+            echo "- tags: \`${{ steps.meta.outputs.tags }}\`"
+            echo "- digest: \`${{ steps.push.outputs.digest }}\` (empty when not published)"
+          } >> "$GITHUB_STEP_SUMMARY"
