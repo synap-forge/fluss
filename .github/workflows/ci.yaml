@@ -105,6 +105,18 @@ jobs:
     with:
       java-version: "25"
 
+  # Always part of the CI, in parallel with the jobs above (about two minutes), so the Flink connector
+  # image can never break unnoticed. CI only builds it: publishing is done by docker-image.yaml or by
+  # running fluss-flink-connector-image.yaml by hand.
+  flink-connector-image:
+    name: "Flink connector image"
+    permissions:
+      contents: read
+      packages: write
+    uses: ./.github/workflows/fluss-flink-connector-image.yaml
+    with:
+      publish: false
+
   verify-flink-release:
     name: "Verify Flink fork connector"
     if: github.event_name == 'workflow_dispatch' && inputs.flink-release != ''
