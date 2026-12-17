@@ -34,6 +34,8 @@ on:
       - 'helm/**'
       - 'fluss-rust/**'
       - 'fluss-gateway/**'
+      - 'docker/fluss-flink-connector/**'
+      - '.github/workflows/fluss-flink-connector-image.yaml'
       - '**/*.md'
   pull_request:
     paths-ignore:
@@ -41,6 +43,8 @@ on:
       - 'helm/**'
       - 'fluss-rust/**'
       - 'fluss-gateway/**'
+      - 'docker/fluss-flink-connector/**'
+      - '.github/workflows/fluss-flink-connector-image.yaml'
       - '**/*.md'
 
 permissions:

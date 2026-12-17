@@ -20,6 +20,11 @@ name: "Build Fluss Docker Image (Java 25)"
 
 on:
   workflow_dispatch:
+    inputs:
+      image-version:
+        description: "Immutable release tag for the server and connector images, for example 1.1-jdk25.2. Empty keeps the old moving tags."
+        type: string
+        required: false
   push:
     tags: ['v*']
 
@@ -31,6 +36,8 @@ jobs:
       contents: read
       packages: write
     uses: ./.github/workflows/fluss-flink-connector-image.yaml
+    with:
+      image-version: ${{ inputs.image-version }}
 
   image:
     runs-on: ubuntu-latest
@@ -41,6 +48,17 @@ jobs:
     env:
       IMAGE: ghcr.io/${{ github.repository_owner }}/fluss
     steps:
+      # Fail before the long build if the requested version is malformed.
+      - name: Check the image version
+        if: ${{ inputs.image-version != '' }}
+        env:
+          VERSION: ${{ inputs.image-version }}
+        run: |
+          if [[ ! "$VERSION" =~ ^[0-9]+\.[0-9]+(\.[0-9]+)?-jdk25\.[0-9]+$ ]]; then
+            echo "::error::Expected <fluss version>-jdk25.<build>, for example 1.1-jdk25.2"
+            exit 1
+          fi
+
       - uses: actions/checkout@v4
 
       - uses: actions/setup-java@v4
@@ -72,13 +90,26 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
+      # A release version means one build: refuse to move a tag that already exists.
+      - name: Refuse to overwrite a released version
+        if: ${{ inputs.image-version != '' }}
+        env:
+          VERSION: ${{ inputs.image-version }}
+        run: |
+          if docker buildx imagetools inspect "${IMAGE}:${VERSION}" >/dev/null 2>&1; then
+            echo "::error::${IMAGE}:${VERSION} already exists; use the next build number"
+            exit 1
+          fi
+
+      # With an image-version only the immutable tags are pushed; without one the old moving tags stay.
       - uses: docker/metadata-action@v5
         id: meta
         with:
           images: ${{ env.IMAGE }}
           tags: |
-            type=raw,value=${{ env.FLUSS_VERSION }}
-            type=raw,value=latest,enable={{is_default_branch}}
+            type=raw,value=${{ inputs.image-version }},enable=${{ inputs.image-version != '' }}
+            type=raw,value=${{ env.FLUSS_VERSION }},enable=${{ inputs.image-version == '' }}
+            type=raw,value=latest,enable=${{ inputs.image-version == '' && github.ref_name == github.event.repository.default_branch }}
             type=sha
 
       - uses: docker/build-push-action@v6
